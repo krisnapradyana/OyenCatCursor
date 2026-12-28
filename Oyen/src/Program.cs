@@ -106,7 +106,7 @@ static class Program
         void ApplySettings()
         {
             overlay.SetLook(settings.Style(), settings.SizeFactor());
-            Sound.SetLevel(settings.SoundLevel(), settings.Style().Voice);
+            Sound.SetLevel(settings.SoundLevel(), settings.Style().Voice, settings.KeyboardKind());
             overlay.PortalTravel = settings.PortalTravel;
             overlay.TypeAlong = settings.TypeAlong;
             overlay.PlayDelay = settings.DelaySeconds();
@@ -117,9 +117,11 @@ static class Program
             old?.Dispose();
             menu.Sync();
         }
+        string keyboard = settings.Keyboard;
         void Changed()
         {
             ApplySettings();
+            if (settings.Keyboard != keyboard) { keyboard = settings.Keyboard; Sound.Preview(); } // let the new keyboard be heard
             if (!settings.Save(Settings.DefaultPath)) tray.ShowBalloonTip(4000, "Oyen", "Could not save settings: the program folder is read-only.", ToolTipIcon.Warning);
         }
         void SetAutoStart(bool on)

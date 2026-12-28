@@ -446,7 +446,7 @@ static class SelfTest
             // Last row: at the top of the screen, where the cat shows its back.
             var style = CatStyle.All[row % CatStyle.All.Length]; var at = row == CatStyle.All.Length ? new Vector2(960, 10) : o;
             using var painter = new CatPainter(style); int n = (int)MathF.Ceiling(CatPainter.CanvasUnits * S); using var canvas = new Canvas(n);
-            int taps = 0, keys = 0; var cat = new CatBrain { OnCue = c => { if (c == Cue.Tap) taps++; } };
+            int taps = 0, keys = 0; var cat = new CatBrain { OnCue = c => { if (c == Cue.Key) taps++; } };
             Run(cat, at, 3); cat.Key(); Run(cat, at, 0.15f); all &= cat.Pose.Type == 0; // one press is not typing
             var last = new Vector2[CatPainter.JointCount]; bool have = false; float next = 0; int shot = 0; bool typed = false;
             for (float t = 0; t < 6; t += Dt)
@@ -845,6 +845,33 @@ static class SelfTest
         System.IO.Directory.CreateDirectory(folder);
         foreach (var c in Enum.GetValues<Cue>()) System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, $"{c.ToString().ToLowerInvariant()}.wav"), Sound.Wav(Sound.Make(c), 0.8f));
         foreach (var v in Enum.GetValues<Voice>()) System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, $"voice-{v.ToString().ToLowerInvariant()}.wav"), Sound.Wav(Sound.Make(Cue.Meow, v), 0.8f));
+        // Each keyboard typing a short line: the same rhythm, so they can be compared.
+        var rhythm = new[] { 0.13f, 0.11f, 0.16f, 0.10f, 0.12f, 0.30f, 0.11f, 0.14f, 0.10f, 0.12f, 0.13f, 0.35f, 0.12f, 0.10f, 0.15f, 0.11f };
+        foreach (var k in Enum.GetValues<Keyboard>())
+        {
+            var line = new float[(int)(3.2f * Sound.Rate)]; float at = 0.1f; var pick = new Random(3); int last = 0;
+            foreach (float gap in rhythm)
+            {
+                last = (last + 1 + pick.Next(Sound.KeyVariants - 1)) % Sound.KeyVariants;
+                var key = k == Keyboard.Paw ? Sound.Make(Cue.Tap) : Sound.MakeKey(k, last); int from = (int)(at * Sound.Rate);
+                Array.Clear(line, from, line.Length - from); // a new key cuts off the one before, as in the program
+                Array.Copy(key, 0, line, from, key.Length); at += gap;
+            }
+            System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, $"typing-{k.ToString().ToLowerInvariant()}.wav"), Sound.Wav(line, 0.8f));
+        }
+    }
+
+    /// Where the weight of a sound lies, in hertz: low for a thump, high for a click.
+    static float Brightness(float[] s)
+    {
+        double weighted = 0, total = 0;
+        for (int f = 100; f < Sound.Rate / 2; f += 100)
+        {
+            double re = 0, im = 0, w = Math.Tau * f / Sound.Rate;
+            for (int i = 0; i < s.Length; i++) { re += s[i] * Math.Cos(w * i); im += s[i] * Math.Sin(w * i); }
+            double power = re * re + im * im; weighted += power * f; total += power;
+        }
+        return (float)(weighted / total);
     }
 
     /// Writes the program icon in all the usual sizes.
@@ -949,6 +976,26 @@ static class SelfTest
             for (int i = 0; i < s.Length; i++) { finite &= float.IsFinite(s[i]); peak = MathF.Max(peak, MathF.Abs(s[i])); sum += s[i]; if (i > 0) step = MathF.Max(step, MathF.Abs(s[i] - s[i - 1])); }
             Check($"sound {c} ({v}): clean", finite && peak is > 0.3f and <= 0.81f && MathF.Abs(sum / s.Length) < 0.05f && MathF.Abs(s[^1]) < 0.01f && MathF.Abs(s[0]) < 0.1f, $"{s.Length / (float)Sound.Rate:F2} s, peak {peak:F2}");
         }
+
+        var bright = new float[4]; var loud = new float[4]; bool clean = true, varied = true;
+        foreach (var k in new[] { Keyboard.Membrane, Keyboard.Mechanical, Keyboard.Clicky })
+        {
+            float[] before = null;
+            for (int i = 0; i < Sound.KeyVariants; i++)
+            {
+                var s = Sound.MakeKey(k, i); float peak = 0, sum = 0; bool finite = true;
+                foreach (float v in s) { finite &= float.IsFinite(v); peak = MathF.Max(peak, MathF.Abs(v)); sum += v; }
+                clean &= finite && peak is > 0.3f and <= 0.81f && MathF.Abs(sum / s.Length) < 0.01f && MathF.Abs(s[^1]) < 0.01f && MathF.Abs(s[0]) < 0.05f && s.Length < 0.2f * Sound.Rate;
+                if (before != null) { float d = 0; for (int j = 0; j < s.Length; j++) d = MathF.Max(d, MathF.Abs(s[j] - before[j])); varied &= d > 0.05f; }
+                before = s; bright[(int)k] += Brightness(s) / Sound.KeyVariants; loud[(int)k] += peak / Sound.KeyVariants;
+            }
+        }
+        Check("keyboard sounds are clean, short, and no two presses are the same", clean && varied);
+        Check("membrane is a dull thump, mechanical a clack, super clicky the brightest and loudest",
+            bright[1] < 900 && bright[2] is > 1500 and < 3200 && bright[3] > 4000 && loud[1] < loud[2] && loud[2] < loud[3],
+            $"weight at {bright[1]:F0} Hz, {bright[2]:F0} Hz, {bright[3]:F0} Hz");
+        bright[0] = Brightness(Sound.Make(Cue.Key));
+        Check("the paw tap is still the plain typing sound", Sound.Make(Cue.Key).AsSpan().SequenceEqual(Sound.Make(Cue.Tap)) && new Settings().KeyboardKind() == Keyboard.Paw, $"weight at {bright[0]:F0} Hz");
 
         var heard = new System.Collections.Generic.List<Cue>();
         var cat = new CatBrain { OnCue = heard.Add };

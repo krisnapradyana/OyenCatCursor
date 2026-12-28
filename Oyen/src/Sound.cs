@@ -4,7 +4,10 @@ using System.Runtime.InteropServices;
 
 namespace Oyen;
 
-public enum Cue { Tap, Meow, Purr, Dizzy, Whoop, Pop, Swish }
+public enum Cue { Tap, Meow, Purr, Dizzy, Whoop, Pop, Swish, Key }
+
+/// What the cat's keyboard sounds like. Paw is the soft pat that clicks make too.
+public enum Keyboard { Paw, Membrane, Mechanical, Clicky }
 
 /// Small sounds, calculated by the program itself: no recordings are used.
 static class Sound
@@ -17,20 +20,29 @@ static class Sound
     static byte[][] _clips; // pinned WAV files, because Windows reads them while they play
     static float _level;
     static Voice _voice;
+    static Keyboard _keyboard;
+    static byte[][] _keys;  // a few slightly different presses of the chosen keyboard; null for the paw
+    static int _key;
+    static long _longUntil; // a meow or another long sound plays until then
+    static readonly Random Pick = new();
+    public const int KeyVariants = 5;
 
     /// 0 switches sound off.
-    public static void SetLevel(float level, Voice voice = Voice.Cat)
+    public static void SetLevel(float level, Voice voice = Voice.Cat, Keyboard keyboard = Keyboard.Paw)
     {
         lock (Gate)
         {
-            if (level == _level && voice == _voice) return;
+            if (level == _level && voice == _voice && keyboard == _keyboard) return;
             PlaySoundW(IntPtr.Zero, IntPtr.Zero, 0); // stop before replacing what may be playing
-            _level = level; _voice = voice;
-            _clips = null;
+            _level = level; _voice = voice; _keyboard = keyboard;
+            _clips = null; _keys = null;
             if (level <= 0) return;
             var cues = Enum.GetValues<Cue>();
             _clips = new byte[cues.Length][];
             foreach (var c in cues) _clips[(int)c] = Wav(Make(c, voice), level);
+            if (keyboard == Keyboard.Paw) return;
+            _keys = new byte[KeyVariants][];
+            for (int i = 0; i < KeyVariants; i++) _keys[i] = Wav(MakeKey(keyboard, i), level);
         }
     }
 
@@ -39,15 +51,123 @@ static class Sound
         lock (Gate)
         {
             if (_clips == null) return;
+            long now = Environment.TickCount64;
+            if (cue == Cue.Key && _keys != null)
+            {
+                // A key cuts off the key before it, as on a real keyboard, but never a longer sound.
+                if (now < _longUntil) return;
+                _key = (_key + 1 + Pick.Next(KeyVariants - 1)) % KeyVariants; // never the same press twice in a row
+                PlaySoundW(Marshal.UnsafeAddrOfPinnedArrayElement(_keys[_key], 0), IntPtr.Zero, 0x1 | 0x2 | 0x4);
+                return;
+            }
+            if (cue == Cue.Key) cue = Cue.Tap;
+            else if (cue != Cue.Tap) _longUntil = now + (_clips[(int)cue].Length - 44) * 500L / Rate;
             // Taps never cut off a longer sound.
             int flags = 0x1 | 0x2 | 0x4 | (cue == Cue.Tap ? 0x10 : 0); // async, no default beep, from memory, no interrupt
             PlaySoundW(Marshal.UnsafeAddrOfPinnedArrayElement(_clips[(int)cue], 0), IntPtr.Zero, flags);
         }
     }
 
+    /// A few key presses in a row, to hear a keyboard when it is chosen.
+    public static void Preview()
+    {
+        System.Threading.Tasks.Task.Run(() => { for (int i = 0; i < 5; i++) { Play(Cue.Key); System.Threading.Thread.Sleep(i == 2 ? 230 : 125); } });
+    }
+
+    /// One press and release of a key. Each variant is a slightly different key of the same keyboard.
+    public static float[] MakeKey(Keyboard keyboard, int variant)
+    {
+        var r = new Random(40 + variant);
+        float tune = 1 + (r.NextSingle() - 0.5f) * 0.16f, force = 0.85f + 0.15f * r.NextSingle(), held = 0.082f + 0.02f * r.NextSingle();
+        switch (keyboard)
+        {
+            case Keyboard.Membrane:
+            {
+                // A rubber dome on a plastic sheet: a dull thump, and hardly anything on the way up.
+                var s = new float[(int)(0.15f * Rate)];
+                Noise(s, 0, force, 520 * tune, 700, 95, r);
+                Ring(s, 0, 0.9f * force, 165 * tune, 55);
+                Ring(s, 0.001f, 0.35f * force, 410 * tune, 90);
+                Noise(s, held, 0.22f, 900 * tune, 900, 130, r);
+                Ring(s, held, 0.12f, 230 * tune, 80);
+                return Level(s, 0.55f * force);
+            }
+            case Keyboard.Mechanical:
+            {
+                // The stem hits the bottom of the switch (a clack on a deep "thock" of the case), then the top on release.
+                var s = new float[(int)(0.17f * Rate)];
+                Noise(s, 0, force, 2100 * tune, 1500, 170, r);
+                Ring(s, 0, 0.26f * force, 300 * tune, 70);
+                Ring(s, 0.0005f, 0.50f * force, 1250 * tune, 140);
+                Ring(s, 0.0005f, 0.40f * force, 2900 * tune, 230);
+                Noise(s, held, 0.50f, 3100 * tune, 1800, 230, r);
+                Ring(s, held, 0.10f, 420 * tune, 95);
+                Ring(s, held, 0.20f, 1900 * tune, 200);
+                return Level(s, 0.62f * force);
+            }
+            default:
+            {
+                // A click switch: a thin metal leaf snaps just before the bottom, and snaps again on the way up.
+                var s = new float[(int)(0.18f * Rate)];
+                void Click(float at, float size)
+                {
+                    Ring(s, at, size, 4300 * tune, 420); Ring(s, at, 0.7f * size, 6350 * tune, 520); Ring(s, at, 0.4f * size, 8100 * tune, 650);
+                    Noise(s, at, 0.6f * size, 5200 * tune, 3000, 900, r);
+                }
+                Click(0, force);
+                float bottom = 0.011f;
+                Noise(s, bottom, 0.60f * force, 2700 * tune, 1600, 210, r);
+                Ring(s, bottom, 0.16f * force, 340 * tune, 80);
+                Ring(s, bottom, 0.30f * force, 1500 * tune, 150);
+                Click(held, 0.70f);
+                Noise(s, held + 0.008f, 0.40f, 3300 * tune, 1900, 240, r);
+                Ring(s, held + 0.008f, 0.08f, 460 * tune, 100);
+                return Level(s, 0.72f * force);
+            }
+        }
+    }
+
+    /// Adds a burst of noise around one pitch, starting at a given second and dying away.
+    static void Noise(float[] to, float at, float size, float frequency, float width, float decay, Random noise)
+    {
+        int from = (int)(at * Rate), n = Math.Min(to.Length - from, (int)(7f / decay * Rate));
+        if (n <= 0) return;
+        var part = new float[n]; var band = new Resonance(); float max = 1e-6f;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)Rate;
+            part[i] = band.Next(noise.NextSingle() * 2 - 1, frequency, width) * MathF.Min(1, t / 0.0004f) * MathF.Exp(-t * decay);
+            max = MathF.Max(max, MathF.Abs(part[i]));
+        }
+        for (int i = 0; i < n; i++) to[from + i] += part[i] * size / max;
+    }
+
+    /// Adds a ringing tone that dies away, as a hard part does when it is struck.
+    static void Ring(float[] to, float at, float size, float frequency, float decay)
+    {
+        if (frequency > Rate * 0.45f) return;
+        int from = (int)(at * Rate);
+        for (int i = 0; from + i < to.Length; i++)
+        {
+            float t = i / (float)Rate, level = MathF.Exp(-t * decay);
+            if (level < 0.001f) break;
+            to[from + i] += MathF.Sin(t * frequency * MathF.Tau) * level * size;
+        }
+    }
+
+    static float[] Level(float[] s, float peak)
+    {
+        float max = 1e-6f, mean = 0;
+        foreach (float v in s) mean += v / s.Length;
+        for (int i = 0; i < s.Length; i++) { s[i] -= mean; max = MathF.Max(max, MathF.Abs(s[i])); }
+        int fade = Rate / 200, rise = Rate / 2000;
+        for (int i = 0; i < s.Length; i++) s[i] *= peak / max * MathF.Min(1, (s.Length - 1 - i) / (float)fade) * MathF.Min(1, i / (float)rise);
+        return s;
+    }
+
     public static float[] Make(Cue cue, Voice voice = Voice.Cat) => cue switch
     {
-        Cue.Tap => Tap(),
+        Cue.Tap or Cue.Key => Tap(),
         Cue.Meow => voice switch
         {
             Voice.Dog => Call(0.24f, 0.10f, new(330, 430, 300, 190), new(600, 950, 750, 420), new(1300, 1600, 1250, 900), 0.35f),

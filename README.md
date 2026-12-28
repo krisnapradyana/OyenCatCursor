@@ -48,6 +48,7 @@ Right-click the tray icon. Double-click it to pause.
 - **Yarn ball**, how long the pointer must rest before a game starts, and how long a game lasts.
 - **Portal travel.**
 - **Type along with me.** Off at first.
+- **Typing sound.** Paw tap (the default), Membrane, Mechanical or Super clicky. Heard only when Sounds are on.
 - **Hide in fullscreen apps**, so it stays out of games and videos.
 - **Start with Windows.**
 

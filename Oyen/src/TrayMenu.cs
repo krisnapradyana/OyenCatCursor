@@ -32,6 +32,8 @@ sealed class TrayMenu : ContextMenuStrip
         Toggle("Portal travel", () => settings.PortalTravel, v => { settings.PortalTravel = v; changed(); });
         Items.Add(new ToolStripSeparator());
         Toggle("Type along with me", () => settings.TypeAlong, v => { settings.TypeAlong = v; changed(); });
+        Choice("Typing sound", Settings.Keyboards.Select(s => (s.Name, "")), () => settings.Keyboard, v => settings.Keyboard = v, setting: "Keyboard");
+        Items.Add(new ToolStripSeparator());
         Toggle("Hide in fullscreen apps", () => settings.HideInFullscreen, v => { settings.HideInFullscreen = v; changed(); });
         Toggle("Start with Windows", getAutoStart, setAutoStart);
         Items.Add(new ToolStripSeparator());

@@ -149,7 +149,7 @@ public sealed class CatBrain
         _rightPaw = !_rightPaw;
         float at = _random.NextSingle() * 2 - 1;
         if (_rightPaw) { _sinceKeyA = 0; _atA = at; } else { _sinceKeyB = 0; _atB = at; }
-        OnCue?.Invoke(Cue.Tap);
+        OnCue?.Invoke(Cue.Key);
     }
 
     /// notches: positive = wheel turned away from the user.
