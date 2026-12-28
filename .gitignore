@@ -1,0 +1,9 @@
+# Build output and packaged installer (rebuild with Oyen/build.ps1 and Oyen/installer/package.ps1)
+dist/
+Oyen/bin/
+Oyen/obj/
+
+# Per-user files written next to the program
+oyen-settings.json
+oyen-settings.json.new
+oyen-error.log

@@ -1,0 +1,170 @@
+using System;
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+namespace Oyen;
+
+public enum Cue { Tap, Meow, Purr, Dizzy, Whoop, Pop }
+
+/// Small sounds, calculated by the program itself: no recordings are used.
+static class Sound
+{
+    public const int Rate = 22050;
+
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode)] static extern bool PlaySoundW(IntPtr sound, IntPtr module, int flags);
+
+    static readonly object Gate = new();
+    static byte[][] _clips; // pinned WAV files, because Windows reads them while they play
+    static float _level;
+    static Voice _voice;
+
+    /// 0 switches sound off.
+    public static void SetLevel(float level, Voice voice = Voice.Cat)
+    {
+        lock (Gate)
+        {
+            if (level == _level && voice == _voice) return;
+            PlaySoundW(IntPtr.Zero, IntPtr.Zero, 0); // stop before replacing what may be playing
+            _level = level; _voice = voice;
+            _clips = null;
+            if (level <= 0) return;
+            var cues = Enum.GetValues<Cue>();
+            _clips = new byte[cues.Length][];
+            foreach (var c in cues) _clips[(int)c] = Wav(Make(c, voice), level);
+        }
+    }
+
+    public static void Play(Cue cue)
+    {
+        lock (Gate)
+        {
+            if (_clips == null) return;
+            // Taps never cut off a longer sound.
+            int flags = 0x1 | 0x2 | 0x4 | (cue == Cue.Tap ? 0x10 : 0); // async, no default beep, from memory, no interrupt
+            PlaySoundW(Marshal.UnsafeAddrOfPinnedArrayElement(_clips[(int)cue], 0), IntPtr.Zero, flags);
+        }
+    }
+
+    public static float[] Make(Cue cue, Voice voice = Voice.Cat) => cue switch
+    {
+        Cue.Tap => Tap(),
+        Cue.Meow => voice switch
+        {
+            Voice.Dog => Call(0.24f, 0.10f, new(330, 430, 300, 190), new(600, 950, 750, 420), new(1300, 1600, 1250, 900), 0.35f),
+            Voice.Fox => Call(0.34f, 0.12f, new(720, 1050, 900, 560), new(900, 1500, 1300, 800), new(2300, 2900, 2400, 1700), 0.25f),
+            Voice.Small => Call(0.16f, 0.07f, new(1250, 1700, 1500, 1150), new(1300, 1800, 1600, 1200), new(3000, 3600, 3200, 2600), 0.05f),
+            _ => Call(0.62f, 0.22f, new(480, 690, 640, 400), new(420, 850, 980, 480), new(1500, 2350, 1500, 950), 0),
+        }, 
+        Cue.Purr => Purr(),
+        Cue.Whoop => Slide(0.26f, 620, 150, 0.45f),
+        Cue.Pop => Slide(0.15f, 240, 780, 0.55f),
+        _ => Dizzy(),
+    };
+
+    public static byte[] Wav(float[] samples, float level)
+    {
+        var b = GC.AllocateArray<byte>(44 + samples.Length * 2, true);
+        void Text(int at, string s) { for (int i = 0; i < s.Length; i++) b[at + i] = (byte)s[i]; }
+        void Int(int at, int v) => BitConverter.TryWriteBytes(b.AsSpan(at), v);
+        void Short(int at, int v) => BitConverter.TryWriteBytes(b.AsSpan(at), (short)v);
+        Text(0, "RIFF"); Int(4, b.Length - 8); Text(8, "WAVEfmt "); Int(16, 16); Short(20, 1); Short(22, 1);
+        Int(24, Rate); Int(28, Rate * 2); Short(32, 2); Short(34, 16); Text(36, "data"); Int(40, samples.Length * 2);
+        for (int i = 0; i < samples.Length; i++) Short(44 + i * 2, (int)(Math.Clamp(samples[i] * level, -1, 1) * 32000));
+        return b;
+    }
+
+    /// Soft paw pat.
+    static float[] Tap()
+    {
+        var noise = new Random(2); float phase = 0, low = 0;
+        return Render(0.09f, 0.5f, t =>
+        {
+            phase += (150 + 130 * MathF.Exp(-t * 70)) / Rate;
+            low += (noise.NextSingle() * 2 - 1 - low) * 0.25f;
+            return MathF.Sin(phase * MathF.Tau) * MathF.Exp(-t * 55) + low * 0.5f * MathF.Exp(-t * 160);
+        });
+    }
+
+    /// A buzzing voice through two moving mouth resonances. Each path has four values over time.
+    static float[] Call(float length, float release, Vector4 pitch, Vector4 throatPath, Vector4 mouthPath, float rough)
+    {
+        var throat = new Resonance(); var mouth = new Resonance(); var noise = new Random(9); float phase = 0;
+        return Render(length, 0.8f, t =>
+        {
+            float k = t / length;
+            phase += Curve(k, pitch) * (1 + 0.012f * MathF.Sin(t * 38)) / Rate; phase -= MathF.Floor(phase);
+            float voice = MathF.Pow(1 - phase, 3) * 2 - 0.5f + rough * (noise.NextSingle() - 0.5f);
+            float envelope = MathF.Min(1, t / MathF.Min(0.05f, length * 0.12f)) * MathF.Min(1, (length - t) / release);
+            return (throat.Next(voice, Curve(k, throatPath), 110) + 0.55f * mouth.Next(voice, Curve(k, mouthPath), 170) + 0.10f * voice) * envelope;
+        });
+    }
+
+    /// Low rumble, pulsing about 25 times a second, breathing in and out.
+    static float[] Purr()
+    {
+        const float length = 1.5f;
+        var noise = new Random(5); float a = 0, b = 0;
+        return Render(length, 0.55f, t =>
+        {
+            a += (noise.NextSingle() * 2 - 1 - a) * 0.11f; b += (a - b) * 0.11f;
+            float pulse = MathF.Pow(0.5f + 0.5f * MathF.Sin(t * MathF.Tau * 25), 2);
+            float tone = 0.05f * MathF.Sin(t * MathF.Tau * 100);
+            float breath = 0.65f + 0.35f * MathF.Sin(t * MathF.Tau * 0.9f);
+            return (b + tone) * (0.15f + pulse) * breath * MathF.Min(1, t / 0.12f) * MathF.Min(1, (length - t) / 0.3f);
+        });
+    }
+
+    /// Soft tone gliding from one pitch to another: falling in, popping out.
+    static float[] Slide(float length, float from, float to, float peak)
+    {
+        float phase = 0;
+        return Render(length, peak, t =>
+        {
+            float k = t / length;
+            phase += from * MathF.Pow(to / from, k * k * (3 - 2 * k)) / Rate;
+            return (MathF.Sin(phase * MathF.Tau) + 0.25f * MathF.Sin(phase * 2 * MathF.Tau)) * MathF.Min(1, t / 0.012f) * MathF.Min(1, (length - t) / (length * 0.45f));
+        });
+    }
+
+    /// Wobbly falling whistle.
+    static float[] Dizzy()
+    {
+        const float length = 1.1f; float phase = 0;
+        return Render(length, 0.45f, t =>
+        {
+            float k = t / length;
+            phase += (950 - 620 * k) * (1 + 0.10f * MathF.Sin(t * MathF.Tau * 7)) / Rate;
+            return (MathF.Sin(phase * MathF.Tau) + 0.2f * MathF.Sin(phase * 2 * MathF.Tau)) * MathF.Min(1, t / 0.03f) * MathF.Min(1, (length - t) / 0.35f);
+        });
+    }
+
+    static float[] Render(float seconds, float peak, Func<float, float> at)
+    {
+        var s = new float[(int)(seconds * Rate)];
+        float max = 1e-6f;
+        for (int i = 0; i < s.Length; i++) { s[i] = at(i / (float)Rate); max = MathF.Max(max, MathF.Abs(s[i])); }
+        int fade = Rate / 200; // 5 ms, so it never ends in a click
+        for (int i = 0; i < s.Length; i++) s[i] *= peak / max * MathF.Min(1, (s.Length - 1 - i) / (float)fade);
+        return s;
+    }
+
+    /// Smooth path through four evenly spaced values.
+    static float Curve(float k, Vector4 v)
+    {
+        var (a, b, c, d) = (v.X, v.Y, v.Z, v.W);
+        float t = Math.Clamp(k, 0, 1) * 3; int i = Math.Min(2, (int)t); t -= i; t = t * t * (3 - 2 * t);
+        return i == 0 ? a + (b - a) * t : i == 1 ? b + (c - b) * t : c + (d - c) * t;
+    }
+
+    sealed class Resonance
+    {
+        float _1, _2;
+        public float Next(float x, float frequency, float width)
+        {
+            float r = MathF.Exp(-MathF.PI * width / Rate);
+            float y = (1 - r) * x + 2 * r * MathF.Cos(MathF.Tau * frequency / Rate) * _1 - r * r * _2;
+            _2 = _1; _1 = y;
+            return y;
+        }
+    }
+}
