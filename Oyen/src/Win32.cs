@@ -120,6 +120,8 @@ static class Win32
     public static bool IsMainButtonDown() => GetAsyncKeyState(GetSystemMetrics(23) != 0 ? 2 : 1) < 0;
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint process);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr h, int index);
@@ -133,6 +135,8 @@ static class Win32
     {
         IntPtr w = GetForegroundWindow();
         if (w == IntPtr.Zero || !GetWindowRect(w, out var r)) return false;
+        GetWindowThreadProcessId(w, out uint owner);
+        if (owner == (uint)Environment.ProcessId) return false; // the cat house itself, on the whole screen
         const int Caption = 0xC00000;
         if (IsZoomed(w) && (GetWindowLongW(w, -16) & Caption) == Caption) return false;
         IntPtr monitor = MonitorFromWindow(w, 2);
@@ -145,6 +149,37 @@ static class Win32
         string name = new(ClassName, 0, GetClassNameW(w, ClassName, ClassName.Length));
         // Parts of Windows itself: desktop, Start and search, task view and Alt+Tab, lock screen.
         return name is not ("Progman" or "WorkerW" or "Shell_TrayWnd" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow" or "MultitaskingViewFrame" or "ForegroundStaging");
+    }
+
+    // ---- Being told, instead of asking again and again ----
+
+    delegate void WinEventProc(IntPtr hook, uint what, IntPtr window, int item, int child, uint thread, uint time);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEventProc call, uint process, uint thread, uint flags);
+    [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+    [StructLayout(LayoutKind.Sequential)] struct APPBARDATA { public int Size; public IntPtr Window; public uint Message; public uint Edge; public RECT Area; public IntPtr Param; }
+    [DllImport("shell32.dll")] static extern UIntPtr SHAppBarMessage(uint what, ref APPBARDATA data);
+
+    static WinEventProc _onForeground; // kept, so it is not collected while Windows still calls it
+    static IntPtr _foregroundHook;
+    public const int ShellMessage = 0x8000 + 0x51; // sent to the window given to WatchWindows
+
+    /// Calls back on this thread when another window comes to the front, and sends ShellMessage
+    /// (with 2 as its first value) to the window when an app goes fullscreen or leaves it.
+    /// Nothing runs in between: this is what lets a hidden cat use no processor time at all.
+    public static void WatchWindows(IntPtr window, Action changed)
+    {
+        _onForeground = (_, _, _, _, _, _, _) => changed();
+        _foregroundHook = SetWinEventHook(3, 3, IntPtr.Zero, _onForeground, 0, 0, 2); // foreground changes, not our own
+        var bar = new APPBARDATA { Size = Marshal.SizeOf<APPBARDATA>(), Window = window, Message = ShellMessage };
+        SHAppBarMessage(0, ref bar);
+    }
+
+    public static void StopWatchingWindows(IntPtr window)
+    {
+        if (_foregroundHook != IntPtr.Zero) UnhookWinEvent(_foregroundHook);
+        _foregroundHook = IntPtr.Zero;
+        var bar = new APPBARDATA { Size = Marshal.SizeOf<APPBARDATA>(), Window = window };
+        SHAppBarMessage(1, ref bar);
     }
 
     public static bool IsBusyCursor()

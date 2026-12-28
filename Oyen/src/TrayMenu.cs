@@ -20,6 +20,7 @@ sealed class TrayMenu : ContextMenuStrip
         ShowItemToolTips = false;
         _pause = new ToolStripMenuItem("Pause", null, (_, _) => pause());
         Items.Add(_pause);
+        Choice("Cat house", Settings.Homes.Select(s => (s, "")), () => settings.Home, v => settings.Home = v, setting: "Home");
         Items.Add(new ToolStripSeparator());
         Choice("Design", CatStyle.All.Select(s => (s.Name, s.About)), () => settings.Design, v => { settings.Design = v; settings.Coat = settings.Style().Coat.Name; }, v => Face(CatStyle.All.First(s => s.Name == v).InCoat(settings.Coat)), null, CatStyle.Animals[0].Name);
         Choice("Coat", CatStyle.All.SelectMany(s => s.Coats).Distinct().Select(c => (c.Name, "")), () => settings.Coat, v => settings.Coat = v, v => Face(settings.Style().InCoat(v)), v => settings.Style().Coats.Any(c => c.Name == v));

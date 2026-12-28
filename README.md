@@ -47,6 +47,7 @@ Right-click the tray icon. Double-click it to pause.
 - **Coat, Size, Sounds.** Sounds are off at first.
 - **Yarn ball**, how long the pointer must rest before a game starts, and how long a game lasts.
 - **Portal travel.**
+- **Cat house.** Sends the cat home through a portal: to its house, a window you can resize or make fullscreen (F11), or to a small carrier that stays on top. Your normal pointer comes back meanwhile.
 - **Type along with me.** Off at first.
 - **Typing sound.** Paw tap (the default), Membrane, Mechanical or Super clicky. Heard only when Sounds are on.
 - **Hide in fullscreen apps**, so it stays out of games and videos.

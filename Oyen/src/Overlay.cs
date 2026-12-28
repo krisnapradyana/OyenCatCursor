@@ -74,12 +74,19 @@ sealed class Overlay : LayeredWindow
     Thread _thread;
     volatile bool _stop, _systemChanged;
     public event Action SystemChanged;
+    public event Action WindowsChanged; // an app went fullscreen or left it, or the screens changed
     public int Frames;
     public float NapAfter = 20f;
     public volatile float PlayDelay = 3;
     public volatile float PlaySeconds = float.PositiveInfinity;
     public bool Log; // print what the cat reacts to
     readonly ConcurrentQueue<Action<CatBrain>> _events = new();
+
+    volatile Action _onGone;
+    public volatile bool ArriveByPortal; // the next time it is shown, it comes up out of a portal
+
+    /// The cat jumps into a portal; then is called, on the window's thread, once it is gone.
+    public void SendHome(Action then) { _onGone = then; Tell("goes home", b => b.Leave()); }
 
     /// Passes something that happened to the cat. Safe from any thread.
     public void Tell(string what, Action<CatBrain> action)
@@ -117,6 +124,7 @@ sealed class Overlay : LayeredWindow
     protected override void WndProc(ref Message m)
     {
         base.WndProc(ref m);
+        if ((m.Msg == Win32.ShellMessage && (int)m.WParam == 2) || m.Msg == 0x7E) WindowsChanged?.Invoke();
         // Settings or display changes can make Windows reload the normal arrow.
         if ((m.Msg == 0x1A || m.Msg == 0x7E) && !_systemChanged)
         {
@@ -171,6 +179,7 @@ sealed class Overlay : LayeredWindow
                 if (real) Win32.ListenToMouse(listener, true);
                 _events.Clear();
                 brain = NewBrain();
+                if (ArriveByPortal) { ArriveByPortal = false; brain.ArriveByPortal(); }
                 last = clock.Elapsed.TotalSeconds;
                 lastScale = 0;
             }
@@ -233,6 +242,8 @@ sealed class Overlay : LayeredWindow
             }
             }
             finally { if (yarn != null) Monitor.Exit(yarn); }
+
+            if (_onGone is { } gone && brain.IsGone && !brain.Portals[0].Visible) { _onGone = null; BeginInvoke(gone); }
 
             // Whichever stands lower on the screen is in front.
             // Portals, on the floor below everything else

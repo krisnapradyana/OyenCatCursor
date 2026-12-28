@@ -14,6 +14,9 @@ public sealed class Settings
 
     public static readonly (string Name, Keyboard Kind)[] Keyboards = { ("Paw tap", Oyen.Keyboard.Paw), ("Membrane", Oyen.Keyboard.Membrane), ("Mechanical", Oyen.Keyboard.Mechanical), ("Super clicky", Oyen.Keyboard.Clicky) };
 
+    public const string Out = "Follows the pointer", InHouse = "In its house", InCarrier = "In the carrier";
+    public static readonly string[] Homes = { Out, InHouse, InCarrier };
+
     public static readonly (string Name, float Seconds)[] PlayTimes = { ("30 seconds", 30), ("1 minute", 60), ("5 minutes", 300), ("15 minutes", 900), ("Always", float.PositiveInfinity) };
 
     public static readonly (string Name, float Seconds)[] PlayDelays = { ("1 second", 1), ("3 seconds", 3), ("5 seconds", 5), ("10 seconds", 10), ("30 seconds", 30), ("1 minute", 60) };
@@ -27,6 +30,9 @@ public sealed class Settings
     public bool PortalTravel { get; set; } = true;
     public bool TypeAlong { get; set; } // off at first, because it needs to notice key presses
     public string Keyboard { get; set; } = "Paw tap"; // what its typing sounds like
+    public string Home { get; set; } = Out;       // where the cat is
+    public int CarrierX { get; set; } = int.MinValue; // where the carrier was left
+    public int CarrierY { get; set; } = int.MinValue;
     public string PlayTime { get; set; } = "Always";
     public string PlayDelay { get; set; } = "3 seconds";
 
@@ -54,10 +60,11 @@ public sealed class Settings
         if (!PlayTimes.Any(x => x.Name == s.PlayTime)) s.PlayTime = d.PlayTime;
         if (!Volumes.Any(x => x.Name == s.Sounds)) s.Sounds = d.Sounds;
         if (!Keyboards.Any(x => x.Name == s.Keyboard)) s.Keyboard = d.Keyboard;
+        if (!Homes.Contains(s.Home)) s.Home = d.Home;
         return s;
     }
 
-    public void CopyFrom(Settings o) { Design = o.Design; Coat = o.Coat; Size = o.Size; Sounds = o.Sounds; HideInFullscreen = o.HideInFullscreen; Yarn = o.Yarn; PlayTime = o.PlayTime; PlayDelay = o.PlayDelay; PortalTravel = o.PortalTravel; TypeAlong = o.TypeAlong; Keyboard = o.Keyboard; }
+    public void CopyFrom(Settings o) { Design = o.Design; Coat = o.Coat; Size = o.Size; Sounds = o.Sounds; HideInFullscreen = o.HideInFullscreen; Yarn = o.Yarn; PlayTime = o.PlayTime; PlayDelay = o.PlayDelay; PortalTravel = o.PortalTravel; TypeAlong = o.TypeAlong; Keyboard = o.Keyboard; Home = o.Home; CarrierX = o.CarrierX; CarrierY = o.CarrierY; }
 
     /// Writes a new file first, so a crash can never leave half a file. False if the folder is read-only.
     public bool Save(string path)

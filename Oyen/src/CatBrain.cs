@@ -88,6 +88,27 @@ public sealed class CatBrain
     const float Hop = 0.22f, Gone = 0.47f, Back = 0.475f, Landing = 0.73f;
     bool _travelling, _relaxed, _tapLater; float _trip; Vector2 _exit;
 
+    // Half trips, to and from the cat house: down a portal and gone, or up out of one from nowhere.
+    bool _leaving, _gone, _arriving, _unseen;
+    public bool IsGone => _gone;
+
+    /// Jumps into a portal on the spot and stays away until ArriveByPortal is called.
+    public void Leave()
+    {
+        if (_gone || _leaving) return;
+        Wake();
+        _sinceDizzy = Never; _dragging = _midDown = _treading = _typing = false;
+        foreach (var p in Portals) p.Close();
+        _travelling = _leaving = true; _arriving = _relaxed = _tapLater = false; _trip = 0;
+    }
+
+    /// Comes up out of a portal beside the pointer. Also works for a cat that has not been seen yet.
+    public void ArriveByPortal()
+    {
+        _gone = _leaving = _relaxed = false;
+        _travelling = _arriving = _unseen = true;
+    }
+
     // Typing along: starts at the second key press in a row, so a single shortcut does not set it off.
     const float TypeRest = 2f;
     float _sinceKey = Never, _sinceKeyA = Never, _sinceKeyB = Never, _atA, _atB; bool _typing, _rightPaw;
@@ -304,8 +325,16 @@ public sealed class CatBrain
 
     void Travel(float dt, Vector2 cursor, float home, RectangleF screen, float scale)
     {
+        if (_gone) return;
+        if (_arriving)
+        {
+            _arriving = false;
+            _exit = ExitSpot(cursor, home, screen, scale); Portals[1].Start(_exit);
+            _pos = _exit; _yaw = home; _trip = 0.38f; _speed = 0;
+        }
+        bool oneWay = _leaving || _unseen;
         // Paws are needed at the pointer right now: appear there and let the portals close by themselves.
-        if (_dragging || Yarn is { Held: true } || !PortalTravel)
+        if (!oneWay && (_dragging || Yarn is { Held: true } || !PortalTravel))
         {
             foreach (var p in Portals) p.Close();
             if (_trip > Hop) { _pos = cursor - Dir(home) * StopDistance * scale; _yaw = home; }
@@ -319,9 +348,11 @@ public sealed class CatBrain
 
         if (Passed(0.08f)) Portals[0].Start(_pos);
         if (Passed(Hop)) OnCue?.Invoke(Cue.Whoop);
-        if (Passed(0.38f)) { _exit = ExitSpot(cursor, home, screen, scale); Portals[1].Start(_exit); }
+        if (Passed(0.38f) && !_leaving) { _exit = ExitSpot(cursor, home, screen, scale); Portals[1].Start(_exit); }
         if (Passed(0.45f)) Portals[0].Close();
+        if (Passed(Gone) && _leaving) { _leaving = false; _gone = true; _trip = Gone; return; }
         if (Passed(Gone)) { _pos = _exit; _yaw = home; }
+        if (_trip >= Back) _unseen = false;
         if (Passed(0.55f)) OnCue?.Invoke(Cue.Pop);
         if (Passed(0.70f)) Portals[1].Close();
 
@@ -371,7 +402,7 @@ public sealed class CatBrain
         if (!_travelling) return;
         float t = _trip;
         p.Height = TripHeight(t);
-        p.Away = t >= Gone && t < Back;
+        p.Away = (t >= Gone && t < Back) || _unseen;
         p.Rim = p.Height < 0 ? MathF.Max(0.02f, Portals[t < Gone ? 0 : 1].Open) : 0;
         p.Stretch = Keys(t, [(0.10f, 0), (0.18f, -0.20f), (0.26f, 0.10f), (0.60f, 0.12f), (0.70f, 0.05f), (0.765f, -0.22f), (0.83f, 0.06f), (TripTime, 0)]);
         p.PawsUp = MathF.Max(p.PawsUp, Keys(t, [(0.17f, 0), (0.27f, 1), (0.62f, 1), (0.74f, 0.15f), (0.80f, 0)]));

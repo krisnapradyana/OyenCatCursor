@@ -97,6 +97,7 @@ static class SelfTest
         Check("no part jumps in front of another while turning", pop < 48, $"at most {pop:F0} pixels change between two steps; while walking it was 82 before parts had depth");
         Typing(System.IO.Path.ChangeExtension(sheet, null) + "-typing.png");
         Play(painter, System.IO.Path.ChangeExtension(sheet, null) + "-yarn.png");
+        Home(System.IO.Path.ChangeExtension(sheet, null) + "-house.png");
         Reactions(painter, System.IO.Path.ChangeExtension(sheet, null) + "-reactions.png");
         Console.WriteLine(_failed == 0 ? "ALL PASSED" : $"{_failed} FAILED");
         return _failed;
@@ -234,6 +235,80 @@ static class SelfTest
         Check("a middle click is a hop, every design", hopped && cues == "Tap,Pop,Tap,Tap", cues);
         Check("holding the middle button is a run on the spot, faster with the pointer further away", ran);
         Check("hop and treadmill fit the window and end at rest", !clipped && rested);
+    }
+
+    /// Going home through a portal, life in the house at several window sizes, and the carrier.
+    static void Home(string picture)
+    {
+        var o = new Vector2(960, 540); var far = new Vector2(300, 800);
+        var cat = new CatBrain(); Run(cat, o, 3);
+        cat.Leave(); bool hole = false, drawn = false;
+        for (float t = 0; t < 1.5f; t += Dt) { cat.Step(Dt, o, Screen, S); hole |= cat.Portals[0].Visible; if (cat.IsGone) drawn |= !cat.Pose.Away; }
+        bool left = hole && !drawn && cat.IsGone && !cat.Portals[0].Visible && !cat.Portals[1].Visible;
+        cat.Button(CatButton.Left, true); Run(cat, far, 2); cat.Button(CatButton.Left, false); // whatever the user does meanwhile
+        left &= cat.IsGone && cat.Pose.Away;
+        Check("going home: it jumps into a portal and stays away", left);
+        cat.ArriveByPortal(); bool unseen = true, up = false; float first = -1;
+        for (float t = 0; t < 2.5f; t += Dt)
+        {
+            cat.Step(Dt, far, Screen, S);
+            if (cat.Pose.Away) { if (first >= 0) unseen = false; } else if (first < 0) { first = t; unseen &= cat.Portals[1].Visible; }
+            up |= cat.Pose.Height > 0.5f;
+        }
+        Check("coming back: up out of a portal beside the pointer", unseen && up && !cat.IsGone && cat.Sitting && Gap(cat, far) < 2 && !cat.Portals[1].Visible, $"seen after {first:F2} s, {Gap(cat, far):F2} from the pointer");
+        var fresh = new CatBrain(); fresh.ArriveByPortal(); fresh.Step(Dt, o, Screen, S);
+        bool hidden = fresh.Pose.Away; Run(fresh, o, 2);
+        Check("a cat not seen before can arrive by portal too", hidden && fresh.Sitting && Gap(fresh, o) < 2);
+
+        bool inside = true, napped = true, busy = true, calm = true; string worst = "";
+        foreach (var size in new[] { new Size(380, 300), new Size(900, 560), new Size(1920, 1080), new Size(2560, 1440), new Size(700, 1200), new Size(3440, 500) })
+        {
+            var plan = new RoomPlan(size); var life = new HomeLife(11); var pet = new CatBrain(); var room = new RectangleF(0, 0, size.Width, size.Height);
+            bool nap = false; var last = default(Vector2); bool have = false; float slack = 0.7f * plan.Scale;
+            for (int i = 0; i < 60 * 900; i++) // a quarter of an hour
+            {
+                pet.Step(1 / 60f, life.Step(1 / 60f, plan, pet), room, plan.Scale);
+                var at = pet.ScreenPosition; nap |= pet.Napping;
+                if (pet.Sitting && pet.Pose.Roll == 0 && !RectangleF.Inflate(plan.Walk, slack, slack).Contains(at.X, at.Y)) { inside = false; worst = $"{size.Width}x{size.Height}: sits at {at.X:F0},{at.Y:F0}"; }
+                if (have && pet.Pose.Roll == 0 && Vector2.Distance(at, last) * 60 / plan.Scale > 16) calm = false;
+                last = at; have = true;
+            }
+            napped &= nap; busy &= life.Walks >= 12;
+        }
+        Check("at home it stays on the floor, in windows of every shape", inside, worst);
+        Check("at home it walks about, never bolts, and takes naps", busy && calm && napped, $"busy {busy}, calm {calm}, naps {napped}");
+
+        // The real pictures: the house as it comes out of the portal and later, and the carrier.
+        using var sheet = new Bitmap(1840, 600); using var g = Graphics.FromImage(sheet); g.Clear(Color.FromArgb(222, 226, 230));
+        bool painted = true;
+        for (int shot = 0; shot < 2; shot++)
+        {
+            using var scene = new HouseScene { Style = CatStyle.Fluff.InCoat("Calico") }; scene.Enter(true); scene.Life = new HomeLife(5);
+            var size = new Size(760, 500); bool portal = false;
+            for (float t = 0; t < (shot == 0 ? 0.3f : 9f); t += 1 / 60f) { scene.Step(1 / 60f, size); portal |= scene.Cat.Portals[1].Visible; }
+            using var view = new Bitmap(size.Width, size.Height); using (var vg = Graphics.FromImage(view)) scene.Draw(vg, new Rectangle(Point.Empty, size));
+            g.DrawImage(view, 20 + shot * 780, 50);
+            painted &= portal && view.GetPixel(5, 5).ToArgb() == Color.FromArgb(0xF6, 0xEB, 0xDD).ToArgb();
+            if (shot == 1) painted &= !scene.Cat.Pose.Away && scene.Plan.Walk.Contains(scene.Cat.ScreenPosition.X, scene.Cat.ScreenPosition.Y);
+        }
+        using (var carrier = new CarrierScene { Style = CatStyle.Fluff.InCoat("Calico") })
+        using (var canvas = new Canvas(280))
+        {
+            carrier.Enter(); bool first1 = carrier.Step(1 / 20f, 1); for (int i = 0; i < 40; i++) carrier.Step(1 / 20f, 1);
+            bool resting = !carrier.Step(1 / 20f, 1) || carrier.Cat.Pose.Blink > 0;
+            canvas.Clear(); carrier.Paint(canvas, 1);
+            int solid = 0; foreach (uint px in canvas.Pixels) if (px >> 24 == 255) solid++;
+            Check("the carrier paints a box with clear corners, and rests when nothing moves", first1 && resting && canvas.Pixels[0] == 0 && canvas.Pixels[279] == 0 && solid > 30000 && carrier.Cat.Sitting, $"{solid} solid pixels");
+            for (int i = 0; i < 20 * 20; i++) carrier.Step(1 / 20f, 1);
+            Check("in the carrier it falls asleep", carrier.Cat.Napping);
+            g.DrawImage(canvas.Bitmap, 1556, 190);
+        }
+        using (var font = new Font("Segoe UI", 18, FontStyle.Bold, GraphicsUnit.Pixel))
+        {
+            g.DrawString("Arriving at home", font, Brushes.Black, 20, 16); g.DrawString("A little later", font, Brushes.Black, 800, 16); g.DrawString("Carrier", font, Brushes.Black, 1580, 16);
+        }
+        Check("the house paints its room, the portal and the cat", painted);
+        sheet.Save(picture);
     }
 
     static void Rolls()
