@@ -96,7 +96,7 @@ sealed class Overlay : LayeredWindow
 
     void OnMouse(CatBrain brain, int buttons, float wheel)
     {
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 5; i++)
             for (int up = 0; up < 2; up++)
             {
                 if ((buttons >> (2 * i + up) & 1) == 0) continue;

@@ -32,6 +32,7 @@ static class Program
         if (mode == "--designs") { SelfTest.Designs(args[1]); return 0; }
         if (mode == "--layers") { SelfTest.Layers(args[1], true); return 0; }
         if (mode == "--middle") { SelfTest.MiddleSheet(args[1]); return 0; }
+        if (mode == "--roll") { SelfTest.RollSheet(args[1]); return 0; }
         if (mode == "--meow") { SelfTest.MeowSheet(args[1]); return 0; }
         if (mode == "--typing") { SelfTest.TypingSheet(args[1]); return 0; }
         if (mode == "--sounds") { SelfTest.Sounds(args[1]); return 0; }

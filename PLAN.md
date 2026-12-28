@@ -67,6 +67,7 @@ Design: **A, Bakpao** (chubby kitten) in **grey tabby**, with a quiet face: two 
 |---|---|
 | Left or right click | Swat with one paw or the other; the paw stays down while you hold |
 | Middle click | Hop; held: runs on a treadmill (since 1.3.0) |
+| Back / forward button | Tumbles to the left / right (since 1.4.0) |
 | Drag (hold left and move) | Crouch with both paws on the pointer |
 | Scroll | Curl into a ball and roll, in the scroll direction |
 | Volume or mute change | "Meong!" bubble |
@@ -128,6 +129,8 @@ Version 1.0.2 makes the yarn draggable in practice: a larger ball, a grab area o
 Version 1.0.3 attaches the carried ball to the paw tips instead of the pointer, with the arms stretched out onto it (`yarn-carry.png`).
 
 Version 1.3.0 changes the middle button; the hands-up pose is gone. A quick click is a hop: the pet crouches when the button goes down, jumps with its paws in the air and lands with a squash, 0.6 seconds in all. Holding the button for a quarter of a second brings out a treadmill, and the pet runs on the spot, faster the further the pointer is from where the button went down (which is how fast a page scrolls by itself). On the treadmill it is seen from the side, looking left if the pointer went left. Apps where autoscroll starts with a click cannot be told apart from a plain click: there the pet hops. Pictures: `middle-mockup.png` and `middle-mockup.gif`.
+
+Version 1.4.0 gives the back and forward buttons of a mouse a reaction. Back is a tumble to the left and forward one to the right, as the arrows of a browser point, whichever way the pet faces. It curls up, rolls once about one body width to the side with a soft swish, and slides back to the pointer, 0.7 seconds in all. Quick clicks keep it curled and rolling until the last one. Pictures: `roll-mockup.png` and `roll-mockup.gif`.
 
 Version 1.2.3 changes the volume meow. Every change of the volume gets its own meow, so the volume keys can be pressed again and again; the volume is looked at ten times a second. A change while the main mouse button is down is a slider being dragged: that gets one meow, and the bubble stays and follows the level until the button is let go. The call is spelled as loud as the volume (`CatPainter.Shout`): each letter is an equal share and becomes a capital once the volume has reached it, so meow! Meow! MEow! MEOw! MEOW! at 0, 25, 50, 75 and 100%; muted counts as 0. Cats now say "Meow!" instead of "Meong!". Picture: `meow-volume.png`.
 

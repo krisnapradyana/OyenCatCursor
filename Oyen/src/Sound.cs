@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace Oyen;
 
-public enum Cue { Tap, Meow, Purr, Dizzy, Whoop, Pop }
+public enum Cue { Tap, Meow, Purr, Dizzy, Whoop, Pop, Swish }
 
 /// Small sounds, calculated by the program itself: no recordings are used.
 static class Sound
@@ -58,6 +58,7 @@ static class Sound
         Cue.Purr => Purr(),
         Cue.Whoop => Slide(0.26f, 620, 150, 0.45f),
         Cue.Pop => Slide(0.15f, 240, 780, 0.55f),
+        Cue.Swish => Swish(),
         _ => Dizzy(),
     };
 
@@ -123,6 +124,18 @@ static class Sound
             float k = t / length;
             phase += from * MathF.Pow(to / from, k * k * (3 - 2 * k)) / Rate;
             return (MathF.Sin(phase * MathF.Tau) + 0.25f * MathF.Sin(phase * 2 * MathF.Tau)) * MathF.Min(1, t / 0.012f) * MathF.Min(1, (length - t) / (length * 0.45f));
+        });
+    }
+
+    /// A short rush of air that swells and dies away, getting brighter in the middle.
+    static float[] Swish()
+    {
+        const float length = 0.30f;
+        var noise = new Random(7); var air = new Resonance();
+        return Render(length, 0.42f, t =>
+        {
+            float k = t / length, swell = MathF.Sin(MathF.PI * MathF.Pow(k, 0.7f));
+            return air.Next(noise.NextSingle() * 2 - 1, 700 + 1500 * swell, 500) * swell * swell;
         });
     }
 

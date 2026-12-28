@@ -5,7 +5,7 @@ using System.Numerics;
 
 namespace Oyen;
 
-public enum CatButton { Left, Right, Middle }
+public enum CatButton { Left, Right, Middle, Back, Forward }
 
 /// Everything the painter needs to draw one frame. Values run from 0 (off) to 1 (fully on)
 /// unless noted, and always ease between the two so poses blend.
@@ -30,6 +30,7 @@ public record struct Pose
     public float KeyA, KeyB; // paw pressing a key
     public float AtA, AtB;   // which part of the keyboard each paw is over, -1 to 1
     public float Belt, BeltAt; // treadmill under the feet: how far out it is, and where its marks are (0 to 1)
+    public float Roll;       // sideways tumble, radians; positive = clockwise, to the right
     public float Loud;       // volume level the meow tells, 0 to 1
     public float Pop;        // the bubble jumps up a little at each new meow
     public float Time;       // seconds, only while an effect needs a clock
@@ -54,7 +55,7 @@ public sealed class CatBrain
     bool _started, _orbiting, _wantSit;
 
     // Reactions. Each "since" timer counts up from its trigger.
-    readonly bool[] _held = new bool[3];
+    readonly bool[] _held = new bool[5];
     float _sinceA = Never, _sinceB = Never, _sinceScroll = Never, _sinceVolume = Never,
         _sinceHappy = Never, _sinceDizzy = Never, _spinSpeed, _calm, _clock, _busyFor, _sinceBusy = Never;
     float _blinkIn = 3, _sinceBlink = Never, _flickIn = 5, _sinceFlick = Never;
@@ -65,7 +66,7 @@ public sealed class CatBrain
     readonly Shake _shakeX = new(), _shakeY = new();
     Pose _pose;
 
-    public Vector2 ScreenPosition => new(_pos.X, _pos.Y * GroundY);
+    public Vector2 ScreenPosition => new(_pos.X + _shift * _scale, _pos.Y * GroundY);
     public bool Sitting => _wantSit && _sit >= 1f;
     public bool Dragging => _dragging;
     public Yarn Yarn;         // null when there is no ball
@@ -91,7 +92,7 @@ public sealed class CatBrain
     const float TypeRest = 2f;
     float _sinceKey = Never, _sinceKeyA = Never, _sinceKeyB = Never, _atA, _atB; bool _typing, _rightPaw;
     public bool Typing => _typing;
-    bool AtKeyboard => _typing && !_midDown && _sinceHop >= HopTime && _wantSit && !IsDizzy && !_dragging && !_travelling && _sinceScroll > 0.5f;
+    bool AtKeyboard => _typing && !_midDown && !Rolling && _sinceHop >= HopTime && _wantSit && !IsDizzy && !_dragging && !_travelling && _sinceScroll > 0.5f;
 
     // Middle button: a quick click is a hop; holding it is a run on a treadmill, faster the further
     // the pointer is from where the button went down (that is how far a page scrolls by itself).
@@ -99,6 +100,10 @@ public sealed class CatBrain
     float _sinceMid = Never, _sinceHop = Never, _tread, _beltAt;
     bool _midDown, _treading, _treadLeft; Vector2 _midAt;
     public bool Treading => _treading;
+    // Back and forward buttons: a tumble to the left or to the right, as the arrows of a browser point.
+    const float RollTime = 0.72f, RollStart = 0.06f, RollEnd = 0.46f, RollFar = 1.05f;
+    float _sinceRoll = Never, _rollSide, _shift;
+    bool Rolling => _sinceRoll < RollTime;
 
     public Action<Cue> OnCue; // something worth a sound just happened
     public bool Napping => _napping;
@@ -122,10 +127,16 @@ public sealed class CatBrain
         }
         Wake();
         if (IsDizzy) return;
-        OnCue?.Invoke(Cue.Tap);
+        OnCue?.Invoke(button is CatButton.Back or CatButton.Forward ? Cue.Swish : Cue.Tap);
         if (button == CatButton.Left) { _sinceA = 0; _pressedAt = _lastCursor; }
         if (button == CatButton.Right) _sinceB = 0;
         if (button == CatButton.Middle) { _midDown = true; _sinceMid = 0; _midAt = _lastCursor; }
+        if (button is CatButton.Back or CatButton.Forward)
+        {
+            float side = button == CatButton.Back ? -1 : 1;
+            _sinceRoll = Rolling && side == _rollSide ? MathF.Min(_sinceRoll, RollStart) : 0; // quick clicks: one roll after another
+            _rollSide = side;
+        }
     }
 
     /// The user pressed a key. Which one is not known here, and does not matter.
@@ -200,7 +211,8 @@ public sealed class CatBrain
         _sinceBlink += dt; _sinceFlick += dt; _sincePop += dt;
         _sinceKey += dt; _sinceKeyA += dt; _sinceKeyB += dt;
         _sinceMid += dt;
-        if (IsDizzy || _travelling) { _midDown = _treading = false; _sinceHop = Never; }
+        if (IsDizzy || _travelling) { _midDown = _treading = false; _sinceHop = _sinceRoll = Never; }
+        if (Rolling) _sinceRoll += dt;
         if (_midDown && _sinceMid > HoldTime) _treading = true;
         if (_sinceHop < HopTime)
         {
@@ -252,7 +264,7 @@ public sealed class CatBrain
         // The wait counts from when the pointer stopped and the cat is back beside it.
         _waited = _still == 0 || _travelling || _typing ? 0 : _waited + dt;
         bool was = _playing, anyHeld = _held[0] || _held[1] || _held[2];
-        _playing = Yarn != null && !Yarn.Held && _waited > PlayDelay && _played < PlaySeconds && !_travelling && !_napping && !IsDizzy && !_dragging && !_typing && !_midDown && _sinceBusy > 1;
+        _playing = Yarn != null && !Yarn.Held && _waited > PlayDelay && _played < PlaySeconds && !_travelling && !_napping && !IsDizzy && !_dragging && !_typing && !_midDown && !Rolling && _sinceBusy > 1;
         if (_still == 0 || _typing) _played = 0; // moving the pointer or typing starts a new game
         if (_playing) _played += dt;
         if (Yarn == null) return cursor;
@@ -481,7 +493,10 @@ public sealed class CatBrain
             p.Spin = Wrap(p.Spin + _spinSpeed * p.Ball * dt);
         }
         else { _spinSpeed = 0; Ease(ref p.Spin, 0, 13, dt); }
-        Ease(ref p.Ball, scrolling || MathF.Abs(p.Spin) > 0.3f ? 1 : 0, 20, dt);
+        float roll = Rolling ? _sinceRoll : -1, turned = Smooth((roll - RollStart) / (RollEnd - RollStart));
+        Ease(ref p.Ball, scrolling || MathF.Abs(p.Spin) > 0.3f || (roll >= 0 && roll < RollEnd - 0.03f) ? 1 : 0, 20, dt);
+        p.Roll = roll >= 0 && turned < 1 ? _rollSide * MathF.Tau * turned : 0;
+        Ease(ref _shift, roll >= 0 ? _rollSide * Keys(roll, [(0, 0), (RollStart, 0), (RollEnd, RollFar), (RollEnd + 0.06f, RollFar), (RollTime, 0)]) : 0, 45, dt);
 
         // Keyboard: comes out in a third of a second; then the paws take turns.
         p.Type = Math.Clamp(p.Type + (AtKeyboard ? dt : -dt) / 0.32f, 0, 1);
@@ -494,7 +509,7 @@ public sealed class CatBrain
         if (!_travelling)
         {
             // Hop: down, up and stretched, down again on landing. While the button is down it stays crouched, ready.
-            p.Height = 0.95f * air;
+            p.Height = 0.95f * air + (roll >= 0 ? 0.16f * MathF.Sin(MathF.PI * turned) : 0);
             if (_sinceHop < HopTime) p.Stretch = Keys(_sinceHop, [(0, 0), (Takeoff, -0.20f), (0.14f, 0.14f), (0.27f, 0.02f), (0.43f, 0.10f), (0.51f, -0.20f), (HopTime, 0)]);
             else { p.Stretch = squash; Ease(ref p.Stretch, _midDown && !_treading && !dizzy ? Keys(_sinceMid, [(0, 0), (Takeoff, -0.20f)]) : 0, 30, dt); }
         }

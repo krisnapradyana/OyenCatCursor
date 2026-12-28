@@ -70,7 +70,7 @@ static class Win32
     }
 
     /// Collects everything since the last call in one go, instead of waking for every tiny movement.
-    /// Buttons: 1/2 left down/up, 4/8 right, 16/32 middle.
+    /// Buttons: 1/2 left down/up, 4/8 right, 16/32 middle, 64/128 back, 256/512 forward.
     /// Key presses are reported without saying which key it was.
     public static void ReadInput(Action<int, float> report, Action keyPressed)
     {
@@ -83,11 +83,11 @@ static class Win32
             {
                 int flags = BitConverter.ToUInt16(RawBuffer, at + 28), type = BitConverter.ToInt32(RawBuffer, at);
                 if (type == 1 && IsNewPress(BitConverter.ToUInt16(RawBuffer, at + 30), (RawBuffer[at + 26] & 1) != 0)) keyPressed();
-                if (type == 0 && (flags & 0x43F) != 0)
+                if (type == 0 && (flags & 0x7FF) != 0)
                 {
                     float wheel = (flags & 0x400) != 0 ? BitConverter.ToInt16(RawBuffer, at + 30) / 120f : 0;
-                    int buttons = flags & 0x3F;
-                    if (GetSystemMetrics(23) != 0) buttons = (buttons & 0x30) | (buttons & 3) << 2 | (buttons & 12) >> 2; // swapped buttons
+                    int buttons = flags & 0x3FF;
+                    if (GetSystemMetrics(23) != 0) buttons = (buttons & 0x3F0) | (buttons & 3) << 2 | (buttons & 12) >> 2; // swapped buttons
                     report(buttons, wheel);
                 }
                 at += BitConverter.ToInt32(RawBuffer, at + 4) + 7 & ~7;

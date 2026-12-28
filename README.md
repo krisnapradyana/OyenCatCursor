@@ -16,6 +16,7 @@ A small cat that lives next to your mouse pointer on Windows. It follows the poi
 | Hold and drag | Puts both paws on the pointer and walks along |
 | Middle click | Hops |
 | Hold the middle button | Runs on a treadmill, faster the further you move the pointer |
+| Back or forward button | Tumbles to the left or to the right |
 | Scroll | Rolls up into a ball and spins |
 | Change the volume | Meows, and spells how loud it is: `meow!` `Meow!` `MEow!` `MEOw!` `MEOW!` |
 | Shake the pointer gently | Purrs, with hearts |

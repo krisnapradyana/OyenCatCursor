@@ -236,6 +236,37 @@ static class SelfTest
         Check("hop and treadmill fit the window and end at rest", !clipped && rested);
     }
 
+    static void Rolls()
+    {
+        var o = new Vector2(960, 540); bool clipped = false, left = true, right = true, rested = true, chained = true; string cues = "";
+        foreach (var style in CatStyle.All)
+        {
+            using var painter = new CatPainter(style); int n = (int)MathF.Ceiling(CatPainter.CanvasUnits * S); using var canvas = new Canvas(n);
+            var heard = new System.Collections.Generic.List<Cue>(); var cat = new CatBrain { OnCue = heard.Add };
+            Run(cat, o, 3);
+            var rest = cat.ScreenPosition; float far = 0, near = 0, turnedLeft = 0, turnedRight = 0, curled = 1; bool home = true;
+            for (float t = 0; t < 6; t += Dt)
+            {
+                if (At(t, Dt, 0.1f)) { cat.Button(CatButton.Back, true); cat.Button(CatButton.Back, false); }
+                if (At(t, Dt, 1.5f)) { cat.Button(CatButton.Forward, true); cat.Button(CatButton.Forward, false); }
+                foreach (float at in new[] { 3f, 3.3f, 3.6f }) if (At(t, Dt, at)) cat.Button(CatButton.Back, true); // three quick clicks
+                cat.Step(Dt, o, Screen, S);
+                canvas.Clear(); painter.Paint(canvas, cat.Pose, S, n / 2f, n * CatPainter.OriginY); clipped |= canvas.TouchesEdge();
+                float dx = (cat.ScreenPosition.X - rest.X) / S;
+                if (t < 1.4f) { far = MathF.Min(far, dx); turnedLeft = MathF.Min(turnedLeft, cat.Pose.Roll); }
+                else if (t < 2.9f) { near = MathF.Max(near, dx); turnedRight = MathF.Max(turnedRight, cat.Pose.Roll); }
+                if (t is > 3.15f and < 3.95f) curled = MathF.Min(curled, cat.Pose.Ball);
+                if (t is > 1.3f and < 1.5f or > 2.8f and < 3f or > 5f) home &= cat.ScreenPosition == rest && cat.Sitting && cat.Pose is { Roll: 0, Ball: 0, Height: 0 };
+            }
+            left &= far < -0.95f && turnedLeft < -6; right &= near > 0.95f && turnedRight > 6;
+            chained &= curled > 0.9f; rested &= home;
+            cues = string.Join(",", heard);
+        }
+        Check("the back button is a roll to the left, the forward button one to the right, every design", left && right && cues == "Swish,Swish,Swish,Swish,Swish", cues);
+        Check("quick clicks roll on without standing up in between", chained);
+        Check("rolls fit the window and end at rest at the pointer", !clipped && rested);
+    }
+
     /// The hop and the treadmill, as a picture of the steps and as single pictures of an animation in a "frames" folder.
     public static void MiddleSheet(string folder)
     {
@@ -269,6 +300,50 @@ static class SelfTest
             bmp.Save(System.IO.Path.Combine(frames, $"{count++:D3}.png"));
         }
         film.Save(System.IO.Path.Combine(folder, "middle-mockup.png"));
+    }
+
+    /// The roll for the back and forward buttons, as a picture of the steps and as single pictures of an animation.
+    public static void RollSheet(string folder)
+    {
+        var steps = new (float At, string Text)[]
+        {
+            (0.36f, "1  Back button"), (0.50f, "2  Curls up"), (0.60f, "3  Rolls left"), (0.70f, "4  Still rolling"), (0.84f, "5  Lands"), (1.20f, "6  Back at the pointer"),
+            (1.96f, "1  Forward button"), (2.10f, "2  Curls up"), (2.20f, "3  Rolls right"), (2.30f, "4  Still rolling"), (2.44f, "5  Lands"), (2.80f, "6  Back at the pointer"),
+        };
+        const int cell = 270, head = 44; const float big = 62;
+        var o = new Vector2(960, 540); string frames = System.IO.Path.Combine(folder, "frames"); System.IO.Directory.CreateDirectory(frames);
+        using var font = new Font("Segoe UI", 17, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var film = new Bitmap(cell * 6, 2 * (cell + head)); using var g = Graphics.FromImage(film); g.Clear(Color.FromArgb(222, 226, 230));
+        using var painter = new CatPainter(CatStyle.Fluff.InCoat("Calico")); var cat = new CatBrain(); Run(cat, o, 3);
+        var rest = cat.ScreenPosition;
+        const float dt = 1 / 75f; int shot = 0, count = 0;
+        for (int f = 0; f < 75 * 5.6f; f++)
+        {
+            float t = f * dt;
+            if (At(t, dt, 0.40f)) cat.Button(CatButton.Back, true);
+            if (At(t, dt, 2.00f)) cat.Button(CatButton.Forward, true);
+            foreach (float at in new[] { 3.6f, 3.95f, 4.3f }) if (At(t, dt, at)) cat.Button(CatButton.Back, true); // three quick clicks
+            cat.Step(dt, o, Screen, S);
+            float k = big / S, dx = (cat.ScreenPosition.X - rest.X) * k;
+            if (shot < steps.Length && t >= steps[shot].At)
+            {
+                int row = shot / 6, col = shot % 6; float x = (col + .5f) * cell, y = row * (cell + head) + head + .74f * cell;
+                g.DrawString(steps[shot].Text, font, Brushes.Black, col * cell + 14, row * (cell + head) + 12);
+                using (var pen = new Pen(Color.FromArgb(150, 90, 100, 110), 2) { DashPattern = [3, 3] }) g.DrawLine(pen, x, y - 150, x, y + 40); // where the pointer is
+                Stamp(g, painter, cat.Pose, big, x + dx, y); shot++;
+            }
+            if (f % 3 != 0) continue;
+            using var bmp = new Bitmap(460, 330);
+            using (var fg = Graphics.FromImage(bmp))
+            {
+                fg.Clear(Color.FromArgb(222, 226, 230));
+                string say = t < 0.4f ? "" : t < 1.6f ? "Back" : t < 2f ? "" : t < 3.2f ? "Forward" : t < 3.6f ? "" : "Back x3";
+                fg.DrawString(say, font, Brushes.Black, 14, 12);
+                Stamp(fg, painter, cat.Pose, big, 230 + dx, 270);
+            }
+            bmp.Save(System.IO.Path.Combine(frames, $"{count++:D3}.png"));
+        }
+        film.Save(System.IO.Path.Combine(folder, "roll-mockup.png"));
     }
 
     static void Meows()
@@ -884,6 +959,7 @@ static class SelfTest
         Check("sounds play once per event, and a meow for every volume press", string.Join(",", heard) == "Tap,Meow,Meow,Meow,Meow,Meow,Purr,Dizzy", string.Join(",", heard));
         Meows();
         Middle();
+        Rolls();
     }
 
     delegate Vector2 Script(CatBrain b, float t, float dt);

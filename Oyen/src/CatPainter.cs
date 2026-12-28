@@ -47,7 +47,7 @@ public sealed class CatPainter : IDisposable
     readonly List<Limb> _limbs = new();
     readonly Vector3[] _rig = new Vector3[Count], _other = new Vector3[Count];
 
-    float _c, _s, _scale, _cx, _cy, _floor, _wide, _tall, _pivot, _drop;
+    float _c, _s, _scale, _cx, _cy, _floor, _wide, _tall, _pivot, _drop, _rollC, _rollS;
     Quaternion _tumble;
     Vector3 _forward, _up, _side; // head axes
     Canvas _canvas;
@@ -64,6 +64,7 @@ public sealed class CatPainter : IDisposable
         _cy = cy - p.Height * scale * CosTilt;
         _tall = 1 + p.Stretch; _wide = 1 / MathF.Sqrt(_tall);
         _c = MathF.Cos(p.Yaw); _s = MathF.Sin(p.Yaw);
+        _rollC = MathF.Cos(p.Roll); _rollS = MathF.Sin(p.Roll);
 
         BuildRig(p);
         Fit();
@@ -726,10 +727,19 @@ public sealed class CatPainter : IDisposable
         var pivot = new Vector3(0, _pivot, 0);
         v = Vector3.Transform(v - pivot, _tumble) + pivot;
         v.Y += _drop;
-        return Camera(v);
+        return Tumble(Camera(v), RollPivot);
     }
 
-    Vector3 Direction(Vector3 n) => Camera(Vector3.Transform(n, _tumble));
+    /// The sideways tumble turns the whole picture around the middle of the curled-up cat.
+    const float RollPivot = 0.44f;
+    Vector3 Tumble(Vector3 q, float pivot)
+    {
+        if (_rollS == 0 && _rollC == 1) return q;
+        float y = q.Y - pivot;
+        return new(q.X * _rollC + y * _rollS, y * _rollC - q.X * _rollS + pivot, q.Z);
+    }
+
+    Vector3 Direction(Vector3 n) => Tumble(Camera(Vector3.Transform(n, _tumble)), 0);
 
     Vector3 Camera(Vector3 v)
     {
