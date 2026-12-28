@@ -28,7 +28,7 @@ static class Program
     {
         string mode = args.Length > 0 ? args[0] : "";
         if (mode == "--watchdog") return Watch(int.Parse(args[1]));
-        if (mode == "--selftest") return SelfTest.Run(args[1]);
+        if (mode == "--selftest") return SelfTest.Run(args[1], args.Length > 2 ? args[2] : null);
         if (mode == "--designs") { SelfTest.Designs(args[1]); return 0; }
         if (mode == "--layers") { SelfTest.Layers(args[1], true); return 0; }
         if (mode == "--middle") { SelfTest.MiddleSheet(args[1]); return 0; }
@@ -137,6 +137,7 @@ static class Program
                 {
                     house = new HouseWindow { Icon = tray.Icon, Suspended = paused || fullscreen };
                     house.Scene.OnCue = Sound.Play;
+                    house.Scene.Feeding = new Feeding(settings, () => settings.Save(Settings.DefaultPath));
                     house.CarrierWanted += () => Stay(Settings.InCarrier);
                     house.Dismissed += () => Stay(Settings.Out);
                 }

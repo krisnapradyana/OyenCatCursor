@@ -47,6 +47,7 @@ Right-click the tray icon. Double-click it to pause.
 - **Coat, Size, Sounds.** Sounds are off at first.
 - **Yarn ball**, how long the pointer must rest before a game starts, and how long a game lasts.
 - **Portal travel.**
+- **Petting and feeding.** In its house you can stroke the cat, and bring it kibble from the jar to the bowl. After five scoops the jar shuts for two to three hours.
 - **Cat house.** Sends the cat home through a portal: to its house, a window you can resize or make fullscreen (F11), or to a small carrier that stays on top. Your normal pointer comes back meanwhile.
 - **Type along with me.** Off at first.
 - **Typing sound.** Paw tap (the default), Membrane, Mechanical or Super clicky. Heard only when Sounds are on.
@@ -93,10 +94,10 @@ This makes `dist\OyenSetup.exe`, with the .NET runtime included.
 ## Tests
 
 ```powershell
-.\Oyen\bin\Oyen.exe --selftest out.png
+.\Oyen\tests\selftest.ps1
 ```
 
-This runs the behaviour and drawing checks without touching the mouse or the desktop, and saves pictures of the poses next to `out.png`. The exit code is the number of failed checks.
+This runs the behaviour and drawing checks without touching the mouse or the desktop, and saves pictures of the poses in `%TEMP%\oyen-selftest`. The parts run at the same time, so it takes about 20 seconds. The exit code is the number of failed parts.
 
 The scripts in `Oyen\tests` check a running or freshly installed copy on the real desktop. Some of them move the mouse or close the cat, so read a script before you run it.
 

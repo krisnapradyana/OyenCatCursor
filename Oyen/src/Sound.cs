@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace Oyen;
 
-public enum Cue { Tap, Meow, Purr, Dizzy, Whoop, Pop, Swish, Key }
+public enum Cue { Tap, Meow, Purr, Dizzy, Whoop, Pop, Swish, Key, Crunch }
 
 /// What the cat's keyboard sounds like. Paw is the soft pat that clicks make too.
 public enum Keyboard { Paw, Membrane, Mechanical, Clicky }
@@ -61,9 +61,9 @@ static class Sound
                 return;
             }
             if (cue == Cue.Key) cue = Cue.Tap;
-            else if (cue != Cue.Tap) _longUntil = now + (_clips[(int)cue].Length - 44) * 500L / Rate;
+            else if (cue is not (Cue.Tap or Cue.Crunch)) _longUntil = now + (_clips[(int)cue].Length - 44) * 500L / Rate;
             // Taps never cut off a longer sound.
-            int flags = 0x1 | 0x2 | 0x4 | (cue == Cue.Tap ? 0x10 : 0); // async, no default beep, from memory, no interrupt
+            int flags = 0x1 | 0x2 | 0x4 | (cue is Cue.Tap or Cue.Crunch ? 0x10 : 0); // async, no default beep, from memory, no interrupt
             PlaySoundW(Marshal.UnsafeAddrOfPinnedArrayElement(_clips[(int)cue], 0), IntPtr.Zero, flags);
         }
     }
@@ -179,6 +179,7 @@ static class Sound
         Cue.Whoop => Slide(0.26f, 620, 150, 0.45f),
         Cue.Pop => Slide(0.15f, 240, 780, 0.55f),
         Cue.Swish => Swish(),
+        Cue.Crunch => Crunch(),
         _ => Dizzy(),
     };
 
@@ -245,6 +246,14 @@ static class Sound
             phase += from * MathF.Pow(to / from, k * k * (3 - 2 * k)) / Rate;
             return (MathF.Sin(phase * MathF.Tau) + 0.25f * MathF.Sin(phase * 2 * MathF.Tau)) * MathF.Min(1, t / 0.012f) * MathF.Min(1, (length - t) / (length * 0.45f));
         });
+    }
+
+    /// Dry kibble between teeth, or falling into a bowl: a few small cracks close together.
+    static float[] Crunch()
+    {
+        var s = new float[(int)(0.16f * Rate)]; var r = new Random(21);
+        for (int i = 0; i < 6; i++) Noise(s, 0.002f + i * 0.019f + 0.008f * r.NextSingle(), 0.4f + 0.6f * r.NextSingle(), 1500 + 1500 * r.NextSingle(), 1200, 230, r);
+        return Level(s, 0.36f);
     }
 
     /// A short rush of air that swells and dies away, getting brighter in the middle.

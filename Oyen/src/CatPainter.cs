@@ -116,7 +116,7 @@ public sealed class CatPainter : IDisposable
             _snout = snout;
         }
 
-        if (p.Height >= 0) PaintShadow(pelvis, chest, p.Height);
+        if (p.Height >= 0 && !p.NoShadow) PaintShadow(pelvis, chest, p.Height);
         float rim = 0.085f * _scale;
         bool boardInFront = _s > -0.1f; // the cat faces the viewer
         if (p.Belt > 0) PaintBelt(p, rim);
@@ -290,6 +290,7 @@ public sealed class CatPainter : IDisposable
         Stand(p);
         Mix(Sit, p.Sit, p);
         Mix(Crouch, p.Crouch, p);
+        Mix(Eat, p.Eat, p);
         Mix(PawsUp, p.PawsUp, p);
         Mix(Nap, p.Nap, p);
         Swat(1, p.LiftA, p.ReachA);
@@ -361,6 +362,16 @@ public sealed class CatPainter : IDisposable
         Pair(r, Front, 1.18f + 0.34f * p.Hold, 0.10f + 0.28f * p.Hold, 0.17f + 0.03f * p.Hold); // arms out, paws on the yarn
         r[Back] = new(-0.60f + step, 0.10f, -0.21f); r[Back + 1] = new(-0.60f - step, 0.10f, 0.21f);
         Tail(r, new(-0.98f, 1.22f, 0), new(-0.98f, 1.66f, 0.10f), new(-0.80f, 1.96f, 0.18f));
+    }
+
+    static void Eat(Vector3[] r, Pose p)
+    {
+        // On all fours, the head over the rim of the bowl, nodding as it chews.
+        float chew = 0.05f * MathF.Sin(p.Time * 11);
+        Core(r, new(-0.50f, 0.68f, 0), new(0.36f, 0.68f, 0), new(0.90f, 0.98f + chew, 0), tilt: -0.50f + chew);
+        Pair(r, Front, 0.42f, 0.10f, 0.18f);
+        Pair(r, Back, -0.50f, 0.10f, 0.20f);
+        Tail(r, new(-0.98f, 0.72f, 0), new(-1.36f, 0.80f, 0.12f), new(-1.62f, 1.08f, 0.20f + 0.10f * MathF.Sin(p.Time * 2)));
     }
 
     static void PawsUp(Vector3[] r, Pose p)

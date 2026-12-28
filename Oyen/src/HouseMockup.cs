@@ -141,7 +141,7 @@ static class HouseMockup
         Paw(v, x, y + 12, 5, C(0xDDEFF2));
     }
 
-    static void Kibble(View v, float x, float y, int count, float spread)
+    internal static void Kibble(View v, float x, float y, int count, float spread)
     {
         using var bit = new SolidBrush(C(0x8A5836)); using var light = new SolidBrush(C(0xA9724A));
         for (int i = 0; i < count; i++)

@@ -31,7 +31,31 @@ static class SelfTest
         return changed;
     }
 
-    public static int Run(string sheet)
+    /// All checks, or only one part of them, so that the parts can run at the same time (see tests/selftest.ps1).
+    public static readonly string[] Parts = { "basic", "layers", "typing", "yarn", "house", "care", "reactions", "speed" };
+    public static int Run(string sheet, string part = null)
+    {
+        if (part != null && Array.IndexOf(Parts, part) < 0) return 2;
+        bool On(string name) => part == null || part == name;
+        string Picture(string name) => System.IO.Path.ChangeExtension(sheet, null) + $"-{name}.png";
+        using var painter = new CatPainter();
+        if (On("basic")) { Basic(painter, sheet); Phase3(System.IO.Path.GetDirectoryName(sheet)); }
+        if (On("speed")) Speed(painter);
+        if (On("layers"))
+        {
+            float pop = Layers(null, false);
+            Check("no part jumps in front of another while turning", pop < 48, $"at most {pop:F0} pixels change between two steps; while walking it was 82 before parts had depth");
+        }
+        if (On("typing")) Typing(Picture("typing"));
+        if (On("yarn")) Play(painter, Picture("yarn"));
+        if (On("house")) Home(Picture("house"));
+        if (On("care")) Care(Picture("care"));
+        if (On("reactions")) Reactions(painter, Picture("reactions"));
+        Console.WriteLine(_failed == 0 ? "ALL PASSED" : $"{_failed} FAILED");
+        return _failed;
+    }
+
+    static void Basic(CatPainter painter, string sheet)
     {
         var cat = new CatBrain();
         Run(cat, new(300, 300), 3);
@@ -64,7 +88,6 @@ static class SelfTest
         }
         Check("random jumps never break the maths", finite);
 
-        using var painter = new CatPainter();
         foreach (var style in CatStyle.All)
         {
         using var dressed = new CatPainter(style);
@@ -91,16 +114,6 @@ static class SelfTest
                     Stamp(g, painter, new Pose { Yaw = i * MathF.PI / 4, Phase = i * 0.8f, Stride = row is 1 or 2 ? 1 : 0, Run = row == 2 ? 1 : 0, Sit = row == 3 ? 1 : 0 }, 60, (i + .5f) * cell, (row + .74f) * cell);
             bmp.Save(sheet);
         }
-        Phase3(System.IO.Path.GetDirectoryName(sheet));
-        Speed(painter);
-        float pop = Layers(null, false);
-        Check("no part jumps in front of another while turning", pop < 48, $"at most {pop:F0} pixels change between two steps; while walking it was 82 before parts had depth");
-        Typing(System.IO.Path.ChangeExtension(sheet, null) + "-typing.png");
-        Play(painter, System.IO.Path.ChangeExtension(sheet, null) + "-yarn.png");
-        Home(System.IO.Path.ChangeExtension(sheet, null) + "-house.png");
-        Reactions(painter, System.IO.Path.ChangeExtension(sheet, null) + "-reactions.png");
-        Console.WriteLine(_failed == 0 ? "ALL PASSED" : $"{_failed} FAILED");
-        return _failed;
     }
 
     /// Draws every design in the same poses, and every coat.
@@ -260,26 +273,41 @@ static class SelfTest
         bool hidden = fresh.Pose.Away; Run(fresh, o, 2);
         Check("a cat not seen before can arrive by portal too", hidden && fresh.Sitting && Gap(fresh, o) < 2);
 
-        bool inside = true, napped = true, busy = true, calm = true; string worst = "";
+        bool inside = true, napped = true, busy = true, calm = true, yarnIn = true, turned = true; string worst = "", did = ""; int least = 999;
         foreach (var size in new[] { new Size(380, 300), new Size(900, 560), new Size(1920, 1080), new Size(2560, 1440), new Size(700, 1200), new Size(3440, 500) })
         {
             var plan = new RoomPlan(size); var life = new HomeLife(11); var pet = new CatBrain(); var room = new RectangleF(0, 0, size.Width, size.Height);
-            bool nap = false; var last = default(Vector2); bool have = false; float slack = 0.7f * plan.Scale;
-            for (int i = 0; i < 60 * 900; i++) // a quarter of an hour
+            bool nap = false, bedNap = false, topSit = false, out1 = false; var last = default(Vector2); bool have = false; float slack = 0.7f * plan.Scale;
+            var places = new[] { plan.Bed, plan.Sill, plan.TreeLow, plan.TreeTop };
+            for (int i = 0; i < 60 * 3600; i++) // an hour
             {
-                pet.Step(1 / 60f, life.Step(1 / 60f, plan, pet), room, plan.Scale);
-                var at = pet.ScreenPosition; nap |= pet.Napping;
-                if (pet.Sitting && pet.Pose.Roll == 0 && !RectangleF.Inflate(plan.Walk, slack, slack).Contains(at.X, at.Y)) { inside = false; worst = $"{size.Width}x{size.Height}: sits at {at.X:F0},{at.Y:F0}"; }
-                if (have && pet.Pose.Roll == 0 && Vector2.Distance(at, last) * 60 / plan.Scale > 16) calm = false;
-                last = at; have = true;
+                var pointer = life.Step(1 / 60f, plan, pet);
+                if (!life.Jumping) pet.Step(1 / 60f, pointer, room, plan.Scale);
+                var at = life.Feet(pet); nap |= pet.Napping;
+                bool onFloor = RectangleF.Inflate(plan.Walk, slack, slack).Contains(at.X, at.Y), atPlace = false;
+                foreach (var place in places) atPlace |= Vector2.Distance(at, place) < 2.2f * plan.Scale;
+                if (pet.Sitting && !life.Jumping && pet.Pose.Roll == 0 && !onFloor && !atPlace) { inside = false; worst = $"{size.Width}x{size.Height}: sits at {at.X:F0},{at.Y:F0} while {life.Doing}"; }
+                if (!life.Jumping && pet.Sitting)
+                {
+                    bedNap |= pet.Napping && Vector2.Distance(at, plan.Bed) < plan.Scale;
+                    topSit |= Vector2.Distance(at, plan.TreeTop) < 0.3f * plan.Scale;
+                    out1 |= Vector2.Distance(at, plan.Sill) < 0.3f * plan.Scale && MathF.Sin(pet.Pose.Yaw) < -0.8f; // its back to the room
+                }
+                if (have && !life.Jumping && pet.Pose.Roll == 0 && Vector2.Distance(at, last) * 60 / plan.Scale > 16) { calm = false; worst = $"{size.Width}x{size.Height}: bolts while {life.Doing}"; }
+                var ball = life.Yarn.ScreenPosition;
+                yarnIn &= RectangleF.Inflate(plan.Walk, 2, 2).Contains(ball.X, ball.Y);
+                last = at; have = !life.Jumping;
             }
-            napped &= nap; busy &= life.Walks >= 12;
+            napped &= nap && bedNap; turned &= topSit && out1;
+            for (int n = 0; n < 6; n++) { busy &= life.Done[n] >= 2; least = Math.Min(least, life.Done[n]); } // eating needs food
+            did = string.Join(" ", life.Done);
         }
-        Check("at home it stays on the floor, in windows of every shape", inside, worst);
-        Check("at home it walks about, never bolts, and takes naps", busy && calm && napped, $"busy {busy}, calm {calm}, naps {napped}");
+        Check("at home it keeps to the floor and its furniture, in windows of every shape", inside && yarnIn, worst);
+        Check("in an hour it strolls, rests, naps in its bed, plays with yarn, climbs the tree and looks out", busy && napped && turned, $"at least {least} times each, last window: {did}; bed nap {napped}, tree top and window {turned}");
+        Check("at home it never bolts", calm, worst);
 
         // The real pictures: the house as it comes out of the portal and later, and the carrier.
-        using var sheet = new Bitmap(1840, 600); using var g = Graphics.FromImage(sheet); g.Clear(Color.FromArgb(222, 226, 230));
+        using var sheet = new Bitmap(1840, 1140); using var g = Graphics.FromImage(sheet); g.Clear(Color.FromArgb(222, 226, 230));
         bool painted = true;
         for (int shot = 0; shot < 2; shot++)
         {
@@ -306,8 +334,157 @@ static class SelfTest
         using (var font = new Font("Segoe UI", 18, FontStyle.Bold, GraphicsUnit.Pixel))
         {
             g.DrawString("Arriving at home", font, Brushes.Black, 20, 16); g.DrawString("A little later", font, Brushes.Black, 800, 16); g.DrawString("Carrier", font, Brushes.Black, 1580, 16);
+            // One picture of each thing it does, taken while it is at it.
+            var wanted = new[] { HomeLife.Act.Yarn, HomeLife.Act.Bed, HomeLife.Act.Tree, HomeLife.Act.Window }; var names = new[] { "Plays with the yarn", "Naps in its bed", "Climbs the cat tree", "Looks out of the window" };
+            for (int w = 0; w < 4; w++)
+            {
+                using var scene = new HouseScene { Style = CatStyle.Fluff.InCoat("Calico") }; scene.Enter(false); scene.Life = new HomeLife(3 + w);
+                var size = new Size(440, 460); float held = 0; bool shot = false;
+                for (int i = 0; i < 60 * 3600 && !shot; i++)
+                {
+                    scene.Step(1 / 60f, size);
+                    var at = scene.Life.Feet(scene.Cat); var plan = scene.Plan;
+                    bool there = scene.Life.Doing == wanted[w] && (w == 0 ? scene.Cat.Playing && scene.Life.Yarn.Velocity.Length() > plan.Scale
+                        : w == 1 ? scene.Cat.Napping && Vector2.Distance(at, plan.Bed) < plan.Scale
+                        : w == 2 ? scene.Life.Jumping && scene.Life.JumpPose.Height > 0.5f && at.Y < plan.TreeLow.Y - plan.Scale
+                        : scene.Cat.Sitting && Vector2.Distance(at, plan.Sill) < 0.3f * plan.Scale);
+                    held = there ? held + 1 / 60f : 0;
+                    shot = there && (w is 0 or 2 || held > 2);
+                }
+                using var view = new Bitmap(size.Width, size.Height); using (var vg = Graphics.FromImage(view)) scene.Draw(vg, new Rectangle(Point.Empty, size));
+                g.DrawImage(view, 20 + w * 455, 640); g.DrawString(names[w], font, Brushes.Black, 20 + w * 455, 606);
+                painted &= shot;
+            }
         }
         Check("the house paints its room, the portal and the cat", painted);
+        sheet.Save(picture);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr w, IntPtr l);
+
+    /// Petting and feeding, with an imaginary mouse and an imaginary clock.
+    static void Care(string picture)
+    {
+        // The rules
+        var now = new DateTime(2027, 1, 1, 12, 0, 0, DateTimeKind.Utc); var set = new Settings(); int saves = 0;
+        Feeding Food(Settings s, int seed) => new(s, () => saves++, new Random(seed)) { Now = () => now };
+        var food = Food(set, 1); bool rules = food.Left == 5; int dropped = 0;
+        for (int i = 0; i < 9; i++) if (food.Drop()) dropped++;
+        rules &= dropped == 5 && food.Left == 0 && food.Bowl == 5 && saves == 5;
+        double shortest = 99, longest = 0;
+        for (int seed = 0; seed < 300; seed++) { var f = Food(new Settings(), seed); for (int i = 0; i < 5; i++) f.Drop(); shortest = Math.Min(shortest, f.Shut.TotalHours); longest = Math.Max(longest, f.Shut.TotalHours); }
+        rules &= shortest is >= 2 and < 2.1 && longest is <= 3 and > 2.9;
+        Check("five scoops, then the jar is shut for two to three hours", rules, $"{shortest:F2} to {longest:F2} hours, {food.Label}");
+        string file = System.IO.Path.ChangeExtension(picture, ".json"); set.Save(file); var again = Food(Settings.Load(file), 2); System.IO.File.Delete(file);
+        bool kept = again.Left == 0 && Math.Abs((again.Shut - food.Shut).TotalSeconds) < 1 && again.Bowl == 5;
+        now += food.Shut - TimeSpan.FromSeconds(1); kept &= food.Left == 0; now += TimeSpan.FromSeconds(2); kept &= food.Left == 5 && food.Drop() && food.Left == 4;
+        for (int i = 0; i < 4; i++) food.Drop(); now -= TimeSpan.FromDays(400); kept &= food.Shut <= Feeding.Longest;
+        Check("the wait survives a restart, ends on time, and a clock set back cannot stretch it", kept);
+
+        using var sheet = new Bitmap(1840, 560); using var g = Graphics.FromImage(sheet); g.Clear(Color.FromArgb(222, 226, 230)); using var font = new Font("Segoe UI", 18, FontStyle.Bold, GraphicsUnit.Pixel);
+        int shots = 0;
+        void Shoot(HouseScene scene, Size size, Vector2 around, string title, Vector2? hand = null)
+        {
+            using var view = new Bitmap(size.Width, size.Height); using (var vg = Graphics.FromImage(view)) { scene.Draw(vg, new Rectangle(Point.Empty, size)); if (hand is { } h) System.Windows.Forms.Cursors.Hand.Draw(vg, new Rectangle((int)h.X - 8, (int)h.Y - 2, 32, 32)); }
+            int x = 10 + shots % 6 * 305; var part = new Rectangle(Math.Clamp((int)around.X - 147, 0, size.Width - 295), Math.Clamp((int)around.Y - 200, 0, size.Height - 400), 295, 400);
+            g.DrawImage(view, new Rectangle(x, 60, 295, 400), part, GraphicsUnit.Pixel); g.DrawString(title, font, Brushes.Black, x, 26); shots++;
+        }
+
+        bool petted = true, held = true, fed = true, limited = true, resumed = true; string note = "", strokes = ""; float slowest = 0;
+        foreach (var size in new[] { new Size(900, 560), new Size(480, 560), new Size(380, 300), new Size(1920, 1080) })
+        {
+            bool main = size.Width == 900; int purrs = 0, crunches = 0;
+            set = new Settings(); food = Food(set, 3);
+            using var scene = new HouseScene { Style = CatStyle.Fluff.InCoat("Calico"), Feeding = food, OnCue = c => { if (c == Cue.Purr) purrs++; if (c == Cue.Crunch) crunches++; } };
+            scene.Enter(false); scene.Life = new HomeLife(6);
+            void Go(float seconds) { for (float t = 0; t < seconds; t += 1 / 60f) scene.Step(1 / 60f, size); }
+            Go(1.5f); var plan = scene.Plan;
+
+            // Passing by is not petting; stroking is. It stays where it is meanwhile.
+            var body = scene.Life.Feet(scene.Cat) - new Vector2(0, 0.9f * plan.Scale);
+            scene.Hover(body - new Vector2(3 * plan.Scale, 0)); petted &= !scene.Hand; scene.Hover(body); petted &= scene.Hand; Go(0.2f); petted &= !scene.Cat.IsHappy;
+            var stay = scene.Life.Feet(scene.Cat);
+            for (int i = 0; i < 60 * 12; i++)
+            {
+                body = scene.Life.Feet(scene.Cat) - new Vector2(0, 0.9f * plan.Scale);
+                scene.Hover(body + new Vector2(0.5f * plan.Scale * MathF.Sin(i * 0.16f), 0)); scene.Step(1 / 60f, size);
+                if (i == 90) stay = scene.Life.Feet(scene.Cat);
+                if (i > 90) { petted &= scene.Cat.IsHappy; held &= Vector2.Distance(stay, scene.Life.Feet(scene.Cat)) < 0.3f * plan.Scale; }
+                if (main && i == 200) Shoot(scene, size, body, "Petting", body + new Vector2(8, -20));
+            }
+            petted &= purrs is >= 6 and <= 9; strokes += $"{purrs} ";
+            scene.Hover(null); Go(5); petted &= !scene.Cat.IsHappy;
+
+            // Click the jar, click beside the bowl: nothing is lost. Then drag a scoop into the bowl.
+            var jar = plan.Jar - new Vector2(0, 40 * plan.U);
+            scene.Hover(jar); fed &= scene.Hand; Go(0.1f);
+            if (main) Shoot(scene, size, jar, "The jar");
+            scene.Press(jar); scene.Release(jar); fed &= scene.Carrying; Go(0.1f);
+            scene.Hover(new(size.Width / 2f, size.Height * 0.4f)); Go(0.1f); scene.Press(new(size.Width / 2f, size.Height * 0.4f)); scene.Release(new(size.Width / 2f, size.Height * 0.4f));
+            fed &= !scene.Carrying && food.Left == 5 && food.Bowl == 0;
+            for (int n = 0; n < 5; n++)
+            {
+                scene.Press(jar); scene.Hover(plan.Bowl - new Vector2(0, 30 * plan.U)); Go(0.05f);
+                if (main && n == 0) Shoot(scene, size, plan.Bowl, "Bringing a scoop", plan.Bowl - new Vector2(0, 30 * plan.U));
+                scene.Release(plan.Bowl - new Vector2(0, 30 * plan.U)); fed &= !scene.Carrying && food.Left == 4 - n; Go(0.1f);
+            }
+            scene.Hover(jar); limited &= !scene.Hand; scene.Press(jar); limited &= !scene.Carrying && food.Left == 0; scene.Release(jar); Go(0.1f);
+            if (main) Shoot(scene, size, jar, "Full for now");
+            scene.Hover(null);
+            bool ate = false; float took = 0;
+            for (float t = 0; t < 90 && food.Bowl > 0; t += 1 / 60f)
+            {
+                float before = food.Bowl; scene.Step(1 / 60f, size); took = t;
+                if (food.Bowl < before) { bool at = Vector2.Distance(scene.Life.Feet(scene.Cat), plan.Eat) < 0.2f * plan.Scale; fed &= at; if (!ate && scene.Cat.Pose.Eat > 0.98f) { ate = true; if (size.Width is 900 or 480) Shoot(scene, size, plan.Bowl, main ? "Eating" : "Narrow window"); } }
+            }
+            fed &= ate && food.Bowl == 0 && crunches > 30; note += $"{size.Width}: {took:F0} s  ";
+            Go(1); fed &= scene.Cat.IsHappy; Go(120); resumed &= !scene.Cat.Eating && scene.Cat.Pose.Eat == 0 && scene.Life.Done[(int)HomeLife.Act.Eat] == 1;
+        }
+        Check("petting: a hand over the cat, purring while stroked, not when passing by", petted, $"purrs in 12 s: {strokes}");
+        Check("petting: it stays put", held);
+        Check("feeding: click or drag from the jar to the bowl, and it eats at the bowl", fed, note);
+        Check("feeding: the sixth scoop is refused", limited);
+        Check("feeding: afterwards it goes on with its day", resumed);
+
+        // The real window, never shown: mouse messages reach the cat, and nothing does while it is paused.
+        using (var window = new HouseWindow { ClientSize = new Size(900, 560) })
+        {
+            set = new Settings(); window.Scene.Feeding = food = Food(set, 7); window.Scene.Enter(false); window.Scene.Life = new HomeLife(6);
+            var handle = window.Handle; for (int i = 0; i < 60; i++) window.Scene.Step(1 / 60f, window.ClientSize);
+            void Send(int message, Vector2 at, int buttons = 0) => SendMessageW(handle, message, new IntPtr(buttons), new IntPtr((int)at.Y << 16 | (int)at.X));
+            var plan = window.Scene.Plan; var jar = plan.Jar - new Vector2(0, 40 * plan.U); var hand = System.Windows.Forms.Cursors.Hand;
+            Send(0x200, new(5, 5)); bool wired = window.Cursor != hand;
+            Send(0x200, jar); wired &= window.Cursor == hand;
+            window.Suspended = true; Send(0x201, jar, 1); Send(0x202, jar); wired &= !window.Scene.Carrying; window.Suspended = false;
+            Send(0x201, jar, 1); Send(0x202, jar); wired &= window.Scene.Carrying;
+            Send(0x200, plan.Bowl); wired &= window.Cursor == hand; Send(0x201, plan.Bowl, 1); Send(0x202, plan.Bowl);
+            wired &= !window.Scene.Carrying && food.Left == 4 && food.Bowl == 1;
+            Send(0x200, window.Scene.Life.Feet(window.Scene.Cat) - new Vector2(0, plan.Scale)); wired &= window.Cursor == hand;
+            Send(0x201, window.Scene.Life.Feet(window.Scene.Cat) - new Vector2(0, plan.Scale), 1); wired &= window.Scene.Cat.IsHappy;
+            Check("the house window passes the mouse on, except while paused", wired);
+        }
+
+        // Whatever it is doing, up the tree or asleep, food brings it to the bowl.
+        bool always = true; string late = "";
+        for (int act = 0; act < 6; act++)
+            for (int k = 0; k < 12; k++)
+            {
+                var size = k % 2 == 0 ? new Size(900, 560) : new Size(480, 560); var plan = new RoomPlan(size); var s = new Settings(); var f = Food(s, 4);
+                var life = new HomeLife(100 + k) { Feeding = f }; var pet = new CatBrain(); var room = new RectangleF(0, 0, size.Width, size.Height);
+                void Tick() { var p = life.Step(1 / 60f, plan, pet); if (!life.Jumping) pet.Step(1 / 60f, p, room, plan.Scale); }
+                for (int i = 0; i < 60 * 3600 && (int)life.Doing != act; i++) Tick();
+                for (int i = 0; i < k * 47; i++) Tick();
+                f.Drop(); float t = 0; for (; t < 60 && f.Bowl > 0; t += 1 / 60f) Tick();
+                slowest = MathF.Max(slowest, t); if (f.Bowl > 0) { always = false; late = $"{(HomeLife.Act)act}, case {k}"; }
+            }
+        Check("food calls it away from anything it is doing", always && slowest < 30, late == "" ? $"bowl empty within {slowest:F0} s" : late);
+
+        using (var scene = new HouseScene { Style = CatStyle.Fluff.InCoat("Calico"), Feeding = Food(new Settings(), 5) })
+        {
+            scene.Enter(false); var size = new Size(900, 560); scene.Step(1 / 60f, size); float most = 0; var last = scene.Life.Feet(scene.Cat); bool was = false;
+            for (int i = 0; i < 60 * 40; i++) { if (i == 60) scene.Feeding.Drop(); scene.Step(1 / 60f, size); var at = scene.Life.Feet(scene.Cat); if (!scene.Life.Jumping && !was) most = MathF.Max(most, Vector2.Distance(at, last) / scene.Plan.Scale); was = scene.Life.Jumping; last = at; }
+            Check("the walk to the bowl has no jerk", most < 0.35f, $"largest step {most:F2}");
+        }
         sheet.Save(picture);
     }
 

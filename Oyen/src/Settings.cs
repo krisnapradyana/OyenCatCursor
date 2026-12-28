@@ -33,6 +33,9 @@ public sealed class Settings
     public string Home { get; set; } = Out;       // where the cat is
     public int CarrierX { get; set; } = int.MinValue; // where the carrier was left
     public int CarrierY { get; set; } = int.MinValue;
+    public int Scoops { get; set; }        // of the present meal, see Feeding
+    public float Bowl { get; set; }        // scoops lying in the bowl
+    public DateTime FullUntil { get; set; } // UTC
     public string PlayTime { get; set; } = "Always";
     public string PlayDelay { get; set; } = "3 seconds";
 
@@ -61,10 +64,12 @@ public sealed class Settings
         if (!Volumes.Any(x => x.Name == s.Sounds)) s.Sounds = d.Sounds;
         if (!Keyboards.Any(x => x.Name == s.Keyboard)) s.Keyboard = d.Keyboard;
         if (!Homes.Contains(s.Home)) s.Home = d.Home;
+        s.Scoops = Math.Clamp(s.Scoops, 0, Feeding.Meal);
+        s.Bowl = float.IsFinite(s.Bowl) ? Math.Clamp(s.Bowl, 0, Feeding.Meal) : 0;
         return s;
     }
 
-    public void CopyFrom(Settings o) { Design = o.Design; Coat = o.Coat; Size = o.Size; Sounds = o.Sounds; HideInFullscreen = o.HideInFullscreen; Yarn = o.Yarn; PlayTime = o.PlayTime; PlayDelay = o.PlayDelay; PortalTravel = o.PortalTravel; TypeAlong = o.TypeAlong; Keyboard = o.Keyboard; Home = o.Home; CarrierX = o.CarrierX; CarrierY = o.CarrierY; }
+    public void CopyFrom(Settings o) { Design = o.Design; Coat = o.Coat; Size = o.Size; Sounds = o.Sounds; HideInFullscreen = o.HideInFullscreen; Yarn = o.Yarn; PlayTime = o.PlayTime; PlayDelay = o.PlayDelay; PortalTravel = o.PortalTravel; TypeAlong = o.TypeAlong; Keyboard = o.Keyboard; Home = o.Home; CarrierX = o.CarrierX; CarrierY = o.CarrierY; Scoops = o.Scoops; Bowl = o.Bowl; FullUntil = o.FullUntil; }
 
     /// Writes a new file first, so a crash can never leave half a file. False if the folder is read-only.
     public bool Save(string path)

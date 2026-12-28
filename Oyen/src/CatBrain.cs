@@ -26,11 +26,13 @@ public record struct Pose
     public float Rim;        // openness of the portal that cuts the cat off, 0 = no cut
     public float Alert;      // "!" above the head
     public bool Away;        // between two portals: nothing to draw
+    public bool NoShadow;    // in the air between two pieces of furniture, where there is no floor below
     public float Type;       // the keyboard: 0 = put away, 1 = out in front
     public float KeyA, KeyB; // paw pressing a key
     public float AtA, AtB;   // which part of the keyboard each paw is over, -1 to 1
     public float Belt, BeltAt; // treadmill under the feet: how far out it is, and where its marks are (0 to 1)
     public float Roll;       // sideways tumble, radians; positive = clockwise, to the right
+    public float Eat;        // head down over the bowl, chewing
     public float Loud;       // volume level the meow tells, 0 to 1
     public float Pop;        // the bubble jumps up a little at each new meow
     public float Time;       // seconds, only while an effect needs a clock
@@ -91,6 +93,34 @@ public sealed class CatBrain
     // Half trips, to and from the cat house: down a portal and gone, or up out of one from nowhere.
     bool _leaving, _gone, _arriving, _unseen;
     public bool IsGone => _gone;
+
+    /// Which way it faces when it rests, instead of the usual side of the pointer. Used in the cat house.
+    public float? HomeSide;
+
+    /// Puts the cat down somewhere, facing a given way; it sits down almost at once. Used in the cat house.
+    public void Place(Vector2 feetPx, float yaw)
+    {
+        _started = true;
+        _pos = new(feetPx.X, feetPx.Y / GroundY); _yaw = yaw; _speed = 0; _shift = 0;
+        _sit = 0; _wantSit = _orbiting = false; _settled = 0.6f;
+        _sinceHop = _sinceRoll = Never;
+    }
+
+    public bool Eating; // head in the bowl; the cat house decides when
+    float _sincePurr = Never, _sinceNotice = Never;
+    /// A hand is stroking it. It purrs for as long as that goes on, and does not wake up from it.
+    public void Stroke()
+    {
+        if (IsDizzy || _travelling) return;
+        if (_sincePurr > 1.5f) { _sincePurr = 0; OnCue?.Invoke(Cue.Purr); }
+        _sinceHappy = 0;
+    }
+
+    /// Something interesting: a "!" above its head.
+    public void Notice() { Wake(); _sinceNotice = 0; }
+
+    /// Wakes it up, as a movement of the pointer does.
+    public void Nudge() => Wake();
 
     /// Jumps into a portal on the spot and stays away until ArriveByPortal is called.
     public void Leave()
@@ -205,7 +235,7 @@ public sealed class CatBrain
         dt = Math.Clamp(dt, 0.0005f, 0.05f);
         _scale = scale;
         var cursor = new Vector2(cursorPx.X, cursorPx.Y / GroundY);
-        float home = HomeAngle(cursorPx, screen, scale);
+        float home = HomeSide ?? HomeAngle(cursorPx, screen, scale);
         if (!_started)
         {
             _started = true;
@@ -231,7 +261,7 @@ public sealed class CatBrain
         _sinceA += dt; _sinceB += dt; _sinceScroll += dt; _sinceVolume += dt; _sinceHappy += dt; _sinceDizzy += dt;
         _sinceBlink += dt; _sinceFlick += dt; _sincePop += dt;
         _sinceKey += dt; _sinceKeyA += dt; _sinceKeyB += dt;
-        _sinceMid += dt;
+        _sinceMid += dt; _sincePurr += dt; _sinceNotice += dt;
         if (IsDizzy || _travelling) { _midDown = _treading = false; _sinceHop = _sinceRoll = Never; }
         if (Rolling) _sinceRoll += dt;
         if (_midDown && _sinceMid > HoldTime) _treading = true;
@@ -514,6 +544,7 @@ public sealed class CatBrain
         if (p.Meow > 0) p.Loud = _loud;
         p.Pop = p.Meow > 0 && _sincePop < 0.16f ? 1 - _sincePop / 0.16f : 0;
         Ease(ref p.Happy, IsHappy ? 1 : 0, 14, dt);
+        Ease(ref p.Eat, Eating ? 1 : 0, 9, dt);
         Ease(ref p.Busy, _sinceBusy < 0.3f && !dizzy ? 1 : 0, 12, dt);
 
         // Ball: spins while scrolling, then rolls on to the nearest upright angle before opening up.
@@ -539,6 +570,7 @@ public sealed class CatBrain
         TripPose(ref p);
         if (!_travelling)
         {
+            if (_sinceNotice < 0.8f) p.Alert = Keys(_sinceNotice, [(0, 0), (0.08f, 1), (0.6f, 1), (0.8f, 0)]);
             // Hop: down, up and stretched, down again on landing. While the button is down it stays crouched, ready.
             p.Height = 0.95f * air + (roll >= 0 ? 0.16f * MathF.Sin(MathF.PI * turned) : 0);
             if (_sinceHop < HopTime) p.Stretch = Keys(_sinceHop, [(0, 0), (Takeoff, -0.20f), (0.14f, 0.14f), (0.27f, 0.02f), (0.43f, 0.10f), (0.51f, -0.20f), (HopTime, 0)]);
@@ -549,7 +581,7 @@ public sealed class CatBrain
         if (p.Nap > 0.5f) p.Blink = 0;
 
         // The clock runs only for moving effects. Asleep it ticks slowly to save power.
-        bool effects = p.Dizzy > 0 || p.Happy > 0 || p.Busy > 0 || p.Meow > 0;
+        bool effects = p.Dizzy > 0 || p.Happy > 0 || p.Busy > 0 || p.Meow > 0 || p.Eat > 0;
         p.Time = effects ? _clock : p.Nap > 0 ? MathF.Floor(_clock * 5) / 5 : 0;
     }
 
