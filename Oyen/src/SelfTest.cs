@@ -48,7 +48,7 @@ static class SelfTest
         }
         if (On("typing")) Typing(Picture("typing"));
         if (On("yarn")) Play(painter, Picture("yarn"));
-        if (On("house")) Home(Picture("house"));
+        if (On("house")) { ComingAndGoing(); Home(Picture("house")); }
         if (On("care")) Care(Picture("care"));
         if (On("reactions")) Reactions(painter, Picture("reactions"));
         Console.WriteLine(_failed == 0 ? "ALL PASSED" : $"{_failed} FAILED");
@@ -248,6 +248,50 @@ static class SelfTest
         Check("a middle click is a hop, every design", hopped && cues == "Tap,Pop,Tap,Tap", cues);
         Check("holding the middle button is a run on the spot, faster with the pointer further away", ran);
         Check("hop and treadmill fit the window and end at rest", !clipped && rested);
+    }
+
+    /// Going away for a fullscreen app, for home and for a pause, in every order, with a real cat and no windows.
+    static void ComingAndGoing()
+    {
+        var o = new Vector2(960, 540);
+        (Whereabouts W, Func<string> Log, Action<float> Go, Func<CatBrain> Cat) New(bool stuck = false)
+        {
+            var log = new System.Text.StringBuilder(); var w = new Whereabouts(); var cat = new CatBrain(); Run(cat, o, 3); Action gone = null; float tenth = 0;
+            w.Hide = () => { log.Append(cat.IsGone ? "hide " : "hide! "); gone = null; }; // "!": still to be seen
+            w.Show = portal => { log.Append(portal ? "show-portal " : "show "); cat = new CatBrain(); if (portal) cat.ArriveByPortal(); };
+            w.SendOff = then => { log.Append("jump "); gone = then; if (!stuck) cat.Leave(); };
+            w.ComeBack = () => { log.Append("back "); cat.ArriveByPortal(); };
+            w.OpenHome = portal => log.Append(portal ? "home-portal " : "home "); w.Changed = () => { };
+            void Go(float seconds)
+            {
+                for (float t = 0; t < seconds; t += Dt)
+                {
+                    if (!w.Hidden) { cat.Step(Dt, o, Screen, S); if (gone != null && cat.IsGone && !cat.Portals[0].Visible) { var g = gone; gone = null; g(); } }
+                    if ((tenth += Dt) >= 0.1f) { tenth = 0; if (!w.Hidden) w.Tick(); }
+                }
+            }
+            return (w, () => { var s = log.ToString().Trim(); log.Clear(); return s; }, Go, () => cat);
+        }
+        bool ok = true; string wrong = "";
+        void Expect(string what, string got, string want) { if (got != want) { ok = false; wrong += $"{what}: {got} (not {want}); "; } }
+
+        var a = New(); a.W.SetFullscreen(true); bool waits = !a.W.Hidden; float shown = 0; while (!a.W.Hidden && shown < 5) { a.Go(0.05f); shown += 0.05f; }
+        Check("a fullscreen app: the cat jumps into a portal, and only then the arrow returns", waits && a.Log() == "jump hide" && shown is > 0.5f and < 1.5f, $"after {shown:F2} s");
+        a.Go(5); a.W.SetFullscreen(false); a.Go(2.5f);
+        Check("the app is gone: the cat comes back up out of a portal", a.Log() == "show-portal" && !a.W.Hidden && a.Cat().Sitting && !a.Cat().IsGone);
+
+        a = New(); a.W.SetFullscreen(true); a.Go(0.2f); a.W.SetFullscreen(false); a.Go(4); Expect("app closes during the jump", a.Log(), "jump back"); ok &= !a.W.Hidden && a.Cat().Sitting;
+        a = New(); a.W.SetFullscreen(true); a.Go(0.2f); a.W.SetFullscreen(false); a.Go(0.1f); a.W.SetFullscreen(true); a.Go(3); Expect("app flickers", a.Log(), "jump hide");
+        a = New(); a.W.SetFullscreen(true); a.Go(0.2f); a.W.SetPaused(true); a.Go(3); Expect("pause during the jump", a.Log(), "jump hide!"); a.W.SetPaused(false); a.Go(1); a.W.SetFullscreen(true); a.Go(3); Expect("then resume in the app", a.Log(), "show jump hide");
+        a = New(); a.W.SetPaused(true); a.W.SetFullscreen(true); a.W.SetPaused(false); a.Go(2); Expect("pause", a.Log(), "hide! show");
+        a = New(); a.W.SetHome(true); a.Go(3); Expect("go home", a.Log(), "jump hide home-portal"); a.W.SetHome(true); Expect("house to carrier", a.Log(), "home");
+        a.W.SetFullscreen(true); a.Go(1); a.W.SetFullscreen(false); a.Go(1); Expect("app while at home", a.Log(), ""); a.W.SetHome(false); a.Go(3); Expect("come out", a.Log(), "show-portal");
+        a = New(); a.W.SetHome(true); a.Go(0.2f); a.W.SetHome(false); a.Go(4); Expect("changed its mind", a.Log(), "jump back"); ok &= a.Cat().Sitting;
+        a = New(); a.W.SetHome(true); a.Go(0.2f); a.W.SetPaused(true); a.Go(1); a.W.SetPaused(false); a.Go(3); Expect("pause on the way home", a.Log(), "jump hide! show jump hide home-portal");
+        a = New(); a.W.SetHome(true); a.Go(3); a.Log(); a.W.SetFullscreen(true); a.W.SetHome(false); a.Go(1); Expect("sent out while an app is up", a.Log(), ""); a.W.SetFullscreen(false); a.Go(2); Expect("and the app closes", a.Log(), "show-portal");
+        a = New(); a.W.SetFullscreen(true); a.Go(3); a.Log(); a.W.SetFullscreen(false); a.Go(0.2f); a.W.SetFullscreen(true); a.Go(3); Expect("app returns while it comes up", a.Log(), "show-portal jump hide");
+        a = New(true); a.W.SetFullscreen(true); a.Go(4); Expect("the jump cannot be shown", a.Log(), "jump hide!");
+        Check("coming and going in any order ends in the right place", ok, wrong);
     }
 
     /// Going home through a portal, life in the house at several window sizes, and the carrier.

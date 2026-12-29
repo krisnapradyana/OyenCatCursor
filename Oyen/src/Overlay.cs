@@ -86,7 +86,8 @@ sealed class Overlay : LayeredWindow
     public volatile bool ArriveByPortal; // the next time it is shown, it comes up out of a portal
 
     /// The cat jumps into a portal; then is called, on the window's thread, once it is gone.
-    public void SendHome(Action then) { _onGone = then; Tell("goes home", b => b.Leave()); }
+    public void SendHome(Action then) { _onGone = then; _leave = true; }
+    volatile bool _leave;
 
     /// Passes something that happened to the cat. Safe from any thread.
     public void Tell(string what, Action<CatBrain> action)
@@ -146,7 +147,7 @@ sealed class Overlay : LayeredWindow
 
     public void SetPaused(bool paused)
     {
-        if (paused) { _running.Reset(); Hide(); _yarnWindow.Hide(); foreach (var w in _portalWindows) w.Hide(); }
+        if (paused) { _leave = false; _onGone = null; _running.Reset(); Hide(); _yarnWindow.Hide(); foreach (var w in _portalWindows) w.Hide(); }
         else { Show(); foreach (var w in _portalWindows) w.Show(); if (_wantYarn) _yarnWindow.Show(); _running.Set(); }
     }
 
@@ -190,6 +191,7 @@ sealed class Overlay : LayeredWindow
                 _painter = new CatPainter(look.Style);
                 lastScale = 0; // redraw even if the cat is resting
             }
+            if (_leave) { _leave = false; brain.Leave(); }
             double now = clock.Elapsed.TotalSeconds;
 
             Win32.GetCursorPos(out var p);

@@ -82,7 +82,10 @@ static class Program
         Win32.RestoreCursors(); // clean up in case an earlier run was cut short
 
         var settings = Settings.Load(Settings.DefaultPath);
-        bool paused = false, fullscreen = false, hidden = false, atHome = false, running = false;
+        bool running = false; var cat = new Whereabouts();
+        System.Windows.Forms.Timer timer = null; Volume volume = null;
+        int looking = 0; bool wasFullscreen = false; // see Schedule
+        string keyboard = settings.Keyboard;
         string home = Settings.Out; // where the cat is now; the setting says where it should be
         HouseWindow house = null; CarrierWindow carrier = null;
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, QuitName);
@@ -90,42 +93,40 @@ static class Program
         using var reload = new EventWaitHandle(false, EventResetMode.AutoReset, ReloadName);
         using var overlay = new Overlay(still ? _ => new Vector2(960, 540) : demoSeconds > 0 ? DemoPath : null) { Log = log, NapAfter = sleepy ? 0.5f : 20f };
         var watchdog = StartWatchdog(); // must exist before the cursor changes
-        void ApplyCursor() { if (!hidden) Win32.UseDotCursor(overlay.DeviceDpi / 96f); }
+        void ApplyCursor() { if (!cat.Hidden) Win32.UseDotCursor(overlay.DeviceDpi / 96f); }
 
         TrayMenu menu = null;
         using var tray = new NotifyIcon { Text = "Oyen" };
 
-        // Pausing and fullscreen apps both hide the cat and bring the normal arrow back.
-        void UpdateVisibility()
+        // Pausing, fullscreen apps and going home all hide the cat and bring the normal arrow back.
+        cat.Hide = () => { overlay.SetPaused(true); Win32.RestoreCursors(); };
+        cat.Show = byPortal => { overlay.ArriveByPortal = byPortal; overlay.SetPaused(false); ApplyCursor(); };
+        cat.SendOff = overlay.SendHome;
+        cat.ComeBack = () => overlay.Tell("comes back", b => b.ArriveByPortal());
+        cat.OpenHome = ShowHome;
+        cat.Changed = () =>
         {
-            menu.Paused = paused;
-            tray.Text = paused ? "Oyen (paused)" : atHome ? (home == Settings.InHouse ? "Oyen (in its house)" : "Oyen (in the carrier)") : fullscreen ? "Oyen (hidden: fullscreen app)" : "Oyen";
-            if (house != null) house.Suspended = paused || fullscreen;
-            if (carrier != null) carrier.Suspended = paused || fullscreen;
-            if (hidden == (paused || fullscreen || atHome)) return;
-            hidden = !hidden;
-            overlay.SetPaused(hidden);
-            if (hidden) Win32.RestoreCursors(); else ApplyCursor();
-        }
+            menu.Paused = cat.Paused;
+            tray.Text = cat.Paused ? "Oyen (paused)" : cat.AtHome ? (home == Settings.InHouse ? "Oyen (in its house)" : "Oyen (in the carrier)") : cat.Fullscreen ? "Oyen (hidden: fullscreen app)" : "Oyen";
+            if (house != null) house.Suspended = cat.Paused || cat.Fullscreen;
+            if (carrier != null) carrier.Suspended = cat.Paused || cat.Fullscreen;
+            Schedule();
+        };
         // A hidden cat does nothing at all: the timer below stops, and the program sleeps until Windows
         // reports something (a click on the tray icon, another window coming to the front, an app
         // leaving fullscreen). Only then does it look, for a few seconds, whether it may come back.
-        System.Windows.Forms.Timer timer = null;
-        Volume volume = null;
-        int looking = 0; bool wasFullscreen = false;
         void Schedule()
         {
-            bool run = !hidden || looking > 0;
+            if (timer == null) return;
+            bool run = !cat.Hidden || looking > 0;
             if (run && !timer.Enabled) volume.Changed(); // forget volume changes made meanwhile
             timer.Enabled = run;
         }
-        void Look() { if (hidden && !paused) { looking = 30; Schedule(); } }
+        void Look() { if (cat.Hidden && !cat.Paused) { looking = 30; Schedule(); } }
         void TogglePause()
         {
-            paused = !paused;
-            if (!paused) fullscreen = wasFullscreen = false; // looked at again within a second
-            looking = 0;
-            UpdateVisibility(); Schedule();
+            looking = 0; wasFullscreen = false;
+            cat.SetPaused(!cat.Paused);
         }
         void Stay(string where) { settings.Home = where; Changed(); }
         // Puts the cat where it now lives: in the house, in the carrier, or nowhere.
@@ -135,7 +136,7 @@ static class Program
             {
                 if (house == null)
                 {
-                    house = new HouseWindow { Icon = tray.Icon, Suspended = paused || fullscreen };
+                    house = new HouseWindow { Icon = tray.Icon, Suspended = cat.Paused || cat.Fullscreen };
                     house.Scene.OnCue = Sound.Play;
                     house.Scene.Feeding = new Feeding(settings, () => settings.Save(Settings.DefaultPath));
                     house.CarrierWanted += () => Stay(Settings.InCarrier);
@@ -148,7 +149,7 @@ static class Program
             {
                 if (carrier == null)
                 {
-                    carrier = new CarrierWindow { Suspended = paused || fullscreen };
+                    carrier = new CarrierWindow { Suspended = cat.Paused || cat.Fullscreen };
                     carrier.HouseWanted += () => Stay(Settings.InHouse);
                     carrier.OutWanted += () => Stay(Settings.Out);
                     carrier.Moved += () => { settings.CarrierX = carrier.Left; settings.CarrierY = carrier.Top; settings.Save(Settings.DefaultPath); };
@@ -161,26 +162,9 @@ static class Program
         void ApplyHome()
         {
             if (!running || settings.Home == home) return;
-            bool was = home != Settings.Out;
             home = settings.Home;
-            if (home == Settings.Out)
-            {
-                ShowHome(false);
-                if (atHome) { atHome = false; overlay.ArriveByPortal = true; UpdateVisibility(); Schedule(); }
-                return; // still on its way home: it turns round when it gets there
-            }
-            if (!was && !hidden)
-            {
-                // First it jumps into a portal on the desktop; the house opens when it is gone.
-                overlay.SendHome(() =>
-                {
-                    if (home == Settings.Out) { overlay.Tell("comes back", b => b.ArriveByPortal()); return; }
-                    atHome = true; UpdateVisibility(); Schedule(); ShowHome(true);
-                });
-                return;
-            }
-            if (!atHome && was) return; // on its way: ShowHome follows when it is gone
-            atHome = true; UpdateVisibility(); Schedule(); ShowHome(!was);
+            if (home == Settings.Out) ShowHome(false); // closes the house or the carrier
+            cat.SetHome(home != Settings.Out);
         }
         void ApplySettings()
         {
@@ -200,7 +184,6 @@ static class Program
             old?.Dispose();
             menu.Sync();
         }
-        string keyboard = settings.Keyboard;
         void Changed()
         {
             ApplySettings();
@@ -232,19 +215,20 @@ static class Program
         {
             if (demoSeconds > 0 && started.Elapsed.TotalSeconds > demoSeconds) { Application.ExitThread(); return; }
             ticks++;
-            if (!hidden && volume.Changed()) // looked at ten times a second, so quick presses are each noticed
+            cat.Tick();
+            if (!cat.Hidden && volume.Changed()) // looked at ten times a second, so quick presses are each noticed
             {
                 float level = volume.Muted ? 0 : volume.Level;
                 overlay.Tell($"volume {level:P0}", b => b.VolumeChanged(level));
             }
-            if (ticks % 5 == 0 && !paused)
+            if (ticks % 5 == 0 && !cat.Paused)
             {
                 // Two checks in a row must agree, so switching windows does not make it flicker.
                 bool now = settings.HideInFullscreen && Win32.IsFullscreenAppActive();
-                if (now == wasFullscreen && now != fullscreen) { fullscreen = now; UpdateVisibility(); }
+                if (now == wasFullscreen) cat.SetFullscreen(now);
                 wasFullscreen = now;
             }
-            if (!hidden && watchdog.HasExited) { watchdog.Dispose(); watchdog = StartWatchdog(); }
+            if (!cat.Hidden && watchdog.HasExited) { watchdog.Dispose(); watchdog = StartWatchdog(); }
             if (looking > 0) looking--;
             Schedule();
         };
@@ -264,7 +248,7 @@ static class Program
         overlay.WindowsChanged += Look;
         IntPtr watched = overlay.Handle; // kept: at the end the window is already gone
         Win32.WatchWindows(watched, Look);
-        if (log) timer.Tick += (_, _) => { if (hidden && ticks % 10 == 0) Console.WriteLine("hidden, looking"); };
+        if (log) timer.Tick += (_, _) => { if (cat.Hidden && ticks % 10 == 0) Console.WriteLine("hidden, looking"); };
         try { Application.Run(); }
         finally
         {

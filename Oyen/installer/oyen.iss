@@ -12,7 +12,7 @@
 [Setup]
 AppId={{{#Guid}}
 AppName={#Title}
-AppVersion=2.1.0
+AppVersion=2.2.0
 AppPublisher=Oyen
 DefaultDirName={localappdata}\Programs\{#Title}
 DisableProgramGroupPage=yes
