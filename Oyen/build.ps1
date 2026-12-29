@@ -18,6 +18,7 @@ New-Item -ItemType Directory -Force $bin | Out-Null
 $rsp = @('-nologo', '-optimize+', '-unsafe+', '-langversion:latest', '-target:winexe', '-warnaserror+', "-out:`"$bin\Oyen.dll`"")
 $rsp += Get-ChildItem "$core\ref\net10.0\*.dll", "$desk\ref\net10.0\*.dll" | ForEach-Object { "-r:`"$($_.FullName)`"" }
 $rsp += Get-ChildItem "$PSScriptRoot\src\*.cs" | ForEach-Object { "`"$($_.FullName)`"" }
+$rsp += Get-ChildItem "$PSScriptRoot\sounds\*.wav" | ForEach-Object { "-res:`"$($_.FullName)`",$($_.Name)" }
 Set-Content "$bin\build.rsp" $rsp -Encoding utf8
 & "$dotnet\dotnet.exe" exec $csc "@$bin\build.rsp"
 if ($LASTEXITCODE) { throw 'Compile failed' }

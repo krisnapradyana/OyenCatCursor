@@ -7,9 +7,9 @@ namespace Oyen;
 public enum Cue { Tap, Meow, Purr, Dizzy, Whoop, Pop, Swish, Key, Crunch }
 
 /// What the cat's keyboard sounds like. Paw is the soft pat that clicks make too.
-public enum Keyboard { Paw, Membrane, Mechanical, Clicky }
+public enum Keyboard { Paw, Membrane, Mechanical, Clicky, RealA, RealB }
 
-/// Small sounds, calculated by the program itself: no recordings are used.
+/// Small sounds, calculated by the program itself. Only the two real keyboards are recordings (see sounds/cut.py).
 static class Sound
 {
     public const int Rate = 22050;
@@ -25,7 +25,10 @@ static class Sound
     static int _key;
     static long _longUntil; // a meow or another long sound plays until then
     static readonly Random Pick = new();
-    public const int KeyVariants = 5;
+
+    /// How many different presses a keyboard has, and how fast their samples follow each other.
+    public static int KeyVariants(Keyboard keyboard) => keyboard is Keyboard.RealA or Keyboard.RealB ? 7 : 5;
+    public static int KeyRate(Keyboard keyboard) => keyboard is Keyboard.RealA or Keyboard.RealB ? 44100 : Rate;
 
     /// 0 switches sound off.
     public static void SetLevel(float level, Voice voice = Voice.Cat, Keyboard keyboard = Keyboard.Paw)
@@ -41,8 +44,9 @@ static class Sound
             _clips = new byte[cues.Length][];
             foreach (var c in cues) _clips[(int)c] = Wav(Make(c, voice), level);
             if (keyboard == Keyboard.Paw) return;
-            _keys = new byte[KeyVariants][];
-            for (int i = 0; i < KeyVariants; i++) _keys[i] = Wav(MakeKey(keyboard, i), level);
+            var keys = new byte[KeyVariants(keyboard)][];
+            for (int i = 0; i < keys.Length; i++) keys[i] = Wav(MakeKey(keyboard, i), level, KeyRate(keyboard));
+            _keys = keys;
         }
     }
 
@@ -56,7 +60,7 @@ static class Sound
             {
                 // A key cuts off the key before it, as on a real keyboard, but never a longer sound.
                 if (now < _longUntil) return;
-                _key = (_key + 1 + Pick.Next(KeyVariants - 1)) % KeyVariants; // never the same press twice in a row
+                _key = (_key + 1 + Pick.Next(_keys.Length - 1)) % _keys.Length; // never the same press twice in a row
                 PlaySoundW(Marshal.UnsafeAddrOfPinnedArrayElement(_keys[_key], 0), IntPtr.Zero, 0x1 | 0x2 | 0x4);
                 return;
             }
@@ -77,6 +81,7 @@ static class Sound
     /// One press and release of a key. Each variant is a slightly different key of the same keyboard.
     public static float[] MakeKey(Keyboard keyboard, int variant)
     {
+        if (keyboard is Keyboard.RealA or Keyboard.RealB) return Recorded($"{(keyboard == Keyboard.RealA ? "real-a" : "real-b")}-{variant + 1}.wav");
         var r = new Random(40 + variant);
         float tune = 1 + (r.NextSingle() - 0.5f) * 0.16f, force = 0.85f + 0.15f * r.NextSingle(), held = 0.082f + 0.02f * r.NextSingle();
         switch (keyboard)
@@ -125,6 +130,16 @@ static class Sound
                 return Level(s, 0.72f * force);
             }
         }
+    }
+
+    /// A recorded key press, kept inside the program. The files are always 44100 Hz, mono, 16 bit with a 44 byte header.
+    static float[] Recorded(string name)
+    {
+        using var file = typeof(Sound).Assembly.GetManifestResourceStream(name) ?? throw new System.IO.FileNotFoundException(name);
+        var bytes = new byte[file.Length]; file.ReadExactly(bytes);
+        var s = new float[(bytes.Length - 44) / 2];
+        for (int i = 0; i < s.Length; i++) s[i] = BitConverter.ToInt16(bytes, 44 + i * 2) / 32768f;
+        return s;
     }
 
     /// Adds a burst of noise around one pitch, starting at a given second and dying away.
@@ -183,14 +198,14 @@ static class Sound
         _ => Dizzy(),
     };
 
-    public static byte[] Wav(float[] samples, float level)
+    public static byte[] Wav(float[] samples, float level, int rate = Rate)
     {
         var b = GC.AllocateArray<byte>(44 + samples.Length * 2, true);
         void Text(int at, string s) { for (int i = 0; i < s.Length; i++) b[at + i] = (byte)s[i]; }
         void Int(int at, int v) => BitConverter.TryWriteBytes(b.AsSpan(at), v);
         void Short(int at, int v) => BitConverter.TryWriteBytes(b.AsSpan(at), (short)v);
         Text(0, "RIFF"); Int(4, b.Length - 8); Text(8, "WAVEfmt "); Int(16, 16); Short(20, 1); Short(22, 1);
-        Int(24, Rate); Int(28, Rate * 2); Short(32, 2); Short(34, 16); Text(36, "data"); Int(40, samples.Length * 2);
+        Int(24, rate); Int(28, rate * 2); Short(32, 2); Short(34, 16); Text(36, "data"); Int(40, samples.Length * 2);
         for (int i = 0; i < samples.Length; i++) Short(44 + i * 2, (int)(Math.Clamp(samples[i] * level, -1, 1) * 32000));
         return b;
     }

@@ -9,4 +9,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>Oyen</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="sounds\*.wav" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

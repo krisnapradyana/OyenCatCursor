@@ -1101,15 +1101,15 @@ static class SelfTest
         var rhythm = new[] { 0.13f, 0.11f, 0.16f, 0.10f, 0.12f, 0.30f, 0.11f, 0.14f, 0.10f, 0.12f, 0.13f, 0.35f, 0.12f, 0.10f, 0.15f, 0.11f };
         foreach (var k in Enum.GetValues<Keyboard>())
         {
-            var line = new float[(int)(3.2f * Sound.Rate)]; float at = 0.1f; var pick = new Random(3); int last = 0;
+            int rate = Sound.KeyRate(k), many = Sound.KeyVariants(k); var line = new float[(int)(3.2f * rate)]; float at = 0.1f; var pick = new Random(3); int last = 0;
             foreach (float gap in rhythm)
             {
-                last = (last + 1 + pick.Next(Sound.KeyVariants - 1)) % Sound.KeyVariants;
-                var key = k == Keyboard.Paw ? Sound.Make(Cue.Tap) : Sound.MakeKey(k, last); int from = (int)(at * Sound.Rate);
+                last = (last + 1 + pick.Next(many - 1)) % many;
+                var key = k == Keyboard.Paw ? Sound.Make(Cue.Tap) : Sound.MakeKey(k, last); int from = (int)(at * rate);
                 Array.Clear(line, from, line.Length - from); // a new key cuts off the one before, as in the program
                 Array.Copy(key, 0, line, from, key.Length); at += gap;
             }
-            System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, $"typing-{k.ToString().ToLowerInvariant()}.wav"), Sound.Wav(line, 0.8f));
+            System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, $"typing-{k.ToString().ToLowerInvariant()}.wav"), Sound.Wav(line, 0.8f, rate));
         }
     }
 
@@ -1233,19 +1233,34 @@ static class SelfTest
         foreach (var k in new[] { Keyboard.Membrane, Keyboard.Mechanical, Keyboard.Clicky })
         {
             float[] before = null;
-            for (int i = 0; i < Sound.KeyVariants; i++)
+            for (int i = 0; i < Sound.KeyVariants(k); i++)
             {
                 var s = Sound.MakeKey(k, i); float peak = 0, sum = 0; bool finite = true;
                 foreach (float v in s) { finite &= float.IsFinite(v); peak = MathF.Max(peak, MathF.Abs(v)); sum += v; }
                 clean &= finite && peak is > 0.3f and <= 0.81f && MathF.Abs(sum / s.Length) < 0.01f && MathF.Abs(s[^1]) < 0.01f && MathF.Abs(s[0]) < 0.05f && s.Length < 0.2f * Sound.Rate;
                 if (before != null) { float d = 0; for (int j = 0; j < s.Length; j++) d = MathF.Max(d, MathF.Abs(s[j] - before[j])); varied &= d > 0.05f; }
-                before = s; bright[(int)k] += Brightness(s) / Sound.KeyVariants; loud[(int)k] += peak / Sound.KeyVariants;
+                before = s; bright[(int)k] += Brightness(s) / Sound.KeyVariants(k); loud[(int)k] += peak / Sound.KeyVariants(k);
             }
         }
         Check("keyboard sounds are clean, short, and no two presses are the same", clean && varied);
         Check("membrane is a dull thump, mechanical a clack, super clicky the brightest and loudest",
             bright[1] < 900 && bright[2] is > 1500 and < 3200 && bright[3] > 4000 && loud[1] < loud[2] && loud[2] < loud[3],
             $"weight at {bright[1]:F0} Hz, {bright[2]:F0} Hz, {bright[3]:F0} Hz");
+        bool real = true; string lengths = "";
+        foreach (var k in new[] { Keyboard.RealA, Keyboard.RealB })
+        {
+            float[] before = null; int rate = Sound.KeyRate(k);
+            for (int i = 0; i < Sound.KeyVariants(k); i++)
+            {
+                var s = Sound.MakeKey(k, i); float peak = 0, early = 0; int first = -1;
+                for (int j = 0; j < s.Length; j++) { float v = MathF.Abs(s[j]); peak = MathF.Max(peak, v); if (first < 0 && v > 0.08f) first = j; if (j < rate * 0.045f) early = MathF.Max(early, v); }
+                real &= peak is > 0.3f and < 0.92f && MathF.Abs(s[0]) < 0.01f && MathF.Abs(s[^1]) < 0.01f && s.Length < 0.2f * rate && first < 0.006f * rate && early > 0.3f;
+                if (before != null) real &= before.Length != s.Length || !before.AsSpan().SequenceEqual(s);
+                var wav = Sound.Wav(s, 0.8f, rate); real &= BitConverter.ToInt32(wav, 24) == rate && wav.Length == 44 + 2 * s.Length;
+                before = s; lengths += $"{1000 * s.Length / rate} ";
+            }
+        }
+        Check("the recorded keys are single presses: they start at once, end in silence, and differ", real, $"{lengths}ms");
         bright[0] = Brightness(Sound.Make(Cue.Key));
         Check("the paw tap is still the plain typing sound", Sound.Make(Cue.Key).AsSpan().SequenceEqual(Sound.Make(Cue.Tap)) && new Settings().KeyboardKind() == Keyboard.Paw, $"weight at {bright[0]:F0} Hz");
 

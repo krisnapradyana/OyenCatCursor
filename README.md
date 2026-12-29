@@ -50,7 +50,7 @@ Right-click the tray icon. Double-click it to pause.
 - **Petting and feeding.** In its house you can stroke the cat, and bring it kibble from the jar to the bowl. After five scoops the jar shuts for two to three hours.
 - **Cat house.** Sends the cat home through a portal: to its house, a window you can resize or make fullscreen (F11), or to a small carrier that stays on top. Your normal pointer comes back meanwhile.
 - **Type along with me.** Off at first.
-- **Typing sound.** Paw tap (the default), Membrane, Mechanical or Super clicky. Heard only when Sounds are on.
+- **Typing sound.** Paw tap (the default), Membrane, Mechanical, Super clicky, or one of two real mechanical keyboards. Heard only when Sounds are on.
 - **Hide in fullscreen apps**, so it stays out of games and videos.
 - **Start with Windows.**
 
@@ -70,7 +70,7 @@ Right-click the tray icon. Double-click it to pause.
 - The cat is a small 3D skeleton of tapered limbs, drawn flat by the program's own software renderer. Every pixel knows its depth, so body parts hide each other correctly from any angle.
 - The cat, the yarn and the portals are transparent windows that stay on top and let clicks through.
 - While it runs, the normal arrow is replaced by a small dot. A second small process puts your own cursor back if the app is ever closed by force.
-- All sounds are calculated by the program. No recordings are used.
+- Sounds are calculated by the program, except the two real mechanical keyboards. Those are single presses cut by `Oyen/sounds/cut.py` from two recordings: "Mechanical keyboard typing HD" by virtualzero and "Mechanical keyboard" from the Freesound community.
 - It is built to stay light: on the PC it was developed on it uses under 1% of the CPU.
 
 `PLAN.md` has the full design notes and the history of each version.
@@ -103,4 +103,4 @@ The scripts in `Oyen\tests` check a running or freshly installed copy on the rea
 
 ## Original work
 
-The idea of a pet that follows the pointer is old (Neko did it in the 1980s). Everything in this project is its own: the name, the designs, the animation, the sounds and the code.
+The idea of a pet that follows the pointer is old (Neko did it in the 1980s). Everything in this project is its own: the name, the designs, the animation, the calculated sounds and the code.

@@ -12,7 +12,7 @@ public sealed class Settings
     public static readonly (string Name, float Factor)[] Sizes = { ("Small", 0.75f), ("Medium", 1f), ("Large", 1.4f), ("Extra large", 1.9f) };
     public static readonly (string Name, float Level)[] Volumes = { ("Off", 0f), ("Soft", 0.35f), ("Normal", 0.8f) };
 
-    public static readonly (string Name, Keyboard Kind)[] Keyboards = { ("Paw tap", Oyen.Keyboard.Paw), ("Membrane", Oyen.Keyboard.Membrane), ("Mechanical", Oyen.Keyboard.Mechanical), ("Super clicky", Oyen.Keyboard.Clicky) };
+    public static readonly (string Name, Keyboard Kind)[] Keyboards = { ("Paw tap", Oyen.Keyboard.Paw), ("Membrane", Oyen.Keyboard.Membrane), ("Mechanical", Oyen.Keyboard.Mechanical), ("Super clicky", Oyen.Keyboard.Clicky), ("Real mechanical 1", Oyen.Keyboard.RealA), ("Real mechanical 2", Oyen.Keyboard.RealB) };
 
     public const string Out = "Follows the pointer", InHouse = "In its house", InCarrier = "In the carrier";
     public static readonly string[] Homes = { Out, InHouse, InCarrier };
